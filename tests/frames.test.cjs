@@ -389,3 +389,64 @@ test('PDF targets are reported per place with their index', async () => {
     assert.deepEqual(structuredClone(nested).map(t => [t.id, t.index, t.rects.length]), [['two', 1, 1]]);
   } finally { s.close(); }
 });
+
+test('Shift+click adds a place and keeps picking; a plain click ends picking', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait(150);
+    let picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].add, true);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 16, clientY: 21 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0 }));
+    await wait(150);
+    picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 2);
+    assert.equal(picked[1].add, false);
+    assert.equal(d.documentElement.style.cursor, '');
+  } finally { s.close(); }
+});
+
+test('Shift+Enter from the page or the panel adds the highlighted element and keeps picking', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    await wait(150);
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 16, clientY: 21 }));
+    s.send(0, { type: 'pick-key', key: 'Enter', shift: true });
+    await wait(150);
+    const picked = s.messages.filter(m => m.type === 'picked');
+    assert.deepEqual(picked.map(m => m.add), [true, true]);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});
+
+test('adding text with Shift clears the selection so the next drag starts fresh', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    const r = d.createRange();
+    r.selectNodeContents(d.querySelector('button'));
+    s.top.getSelection().addRange(r);
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait();
+    const picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].data.kind, 'text');
+    assert.equal(picked[0].add, true);
+    assert.equal(s.top.getSelection().isCollapsed, true);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});

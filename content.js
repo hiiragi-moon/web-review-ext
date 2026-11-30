@@ -209,12 +209,13 @@
     return { ...c, ...page };
   }
 
-  async function emitPicked(data, clip = null) {
+  // add: Shift で選んだか(サイドパネルは選択を続けたまま、同じコメントに場所を足す)
+  async function emitPicked(data, clip = null, add = false) {
     try {
       const c = await resolveFrameContext(clip);
       frameContext = c;
       const { pageKey, url, title, framePath } = c;
-      chrome.runtime.sendMessage({ type: "picked", data: { ...data, pageKey, url, title, framePath }, clip: c.clip });
+      chrome.runtime.sendMessage({ type: "picked", data: { ...data, pageKey, url, title, framePath }, clip: c.clip, add });
     } catch (e) {
       showOverlay();
       chrome.runtime.sendMessage({ type: "pick-error", error: e.message });
@@ -244,8 +245,10 @@
     if (!shot && !frameShooting) host.style.display = "";
   }
 
-  function pickElement(el) {
-    stopPick();
+  // add のときは選択を続ける(Shift で場所を足す)。青い枠は次のホバーでまた出す
+  function pickElement(el, add = false) {
+    if (add) hideHl();
+    else stopPick();
     const image = imageOf(el);
     const data = {
       kind: "element",
@@ -256,14 +259,15 @@
     };
     // 画像以外の要素は見た目を撮って対象として表示する。写り込まないようピンなどを隠してから知らせる
     const clip = image ? null : clipOf(el);
-    if (!clip) return emitPicked(data);
+    if (!clip) return emitPicked(data, null, add);
     host.style.display = "none";
     overlayTimer = setTimeout(showOverlay, 3000);
-    setTimeout(() => emitPicked(data, clip), 80);
+    setTimeout(() => emitPicked(data, clip, add), 80);
   }
 
-  // 選択範囲を文字コメントの対象にする。前後の空白は除き、選べなければ false
-  function pickText(range) {
+  // 選択範囲を文字コメントの対象にする。前後の空白は除き、選べなければ false。
+  // add のときは選択を続け、次の Shift＋ドラッグが前の範囲を広げないよう選択を外す
+  function pickText(range, add = false) {
     let root = range.commonAncestorContainer;
     if (root.nodeType !== 1) root = root.parentElement;
     if (!root || root === host) return false;
@@ -274,7 +278,8 @@
     while (e > s && /\s/.test(full[e - 1])) e--;
     if (s >= e) return false;
     const quote = full.slice(s, e);
-    stopPick();
+    if (add) getSelection()?.removeAllRanges();
+    else stopPick();
     emitPicked({
       kind: "text",
       selector: cssPath(root),
@@ -282,7 +287,7 @@
       text: quote.replace(/\s+/g, " ").slice(0, 80),
       quote,
       range: { start: s, prefix: full.slice(Math.max(0, s - 20), s), suffix: full.slice(e, e + 20) },
-    });
+    }, null, add);
     return true;
   }
 
@@ -295,8 +300,8 @@
     stop(e);
     if (e.button !== 0) return;
     const range = selectedRange();
-    if (range && pickText(range)) return;
-    if (hoverEl) pickElement(hoverEl);
+    if (range && pickText(range, e.shiftKey)) return;
+    if (hoverEl) pickElement(hoverEl, e.shiftKey);
   }
 
   function onKey(e) {
@@ -306,7 +311,7 @@
     }
     if (e.key === "Enter" && !e.isComposing) {
       block(e);
-      if (hoverEl) pickElement(hoverEl);
+      if (hoverEl) pickElement(hoverEl, e.shiftKey);
       return;
     }
     if (e.key === "Escape") {
@@ -703,7 +708,7 @@
     if (msg.type === "focus") flash(msg);
     if (msg.type === "clip-done") showOverlay();
     if (msg.type === "pick-key" && picking) {
-      if (msg.key === "Enter") { if (hoverEl) pickElement(hoverEl); }
+      if (msg.key === "Enter") { if (hoverEl) pickElement(hoverEl, !!msg.shift); }
       else widen(msg.key === "ArrowUp");
     }
     if (msg.type === "ping") reply({ ok: true });
