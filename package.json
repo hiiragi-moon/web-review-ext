@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs",
-    "check": "node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js"
+    "check": "node --check model.js && node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js"
   },
   "engines": {
     "node": ">=24"
