@@ -543,3 +543,63 @@ test('a comment resolved while collecting does not take more places', async () =
     assert.equal(s.w.document.querySelector('#notice').textContent, '解決済みのコメントには場所を追加できません');
   } finally { s.close(); }
 });
+
+// 撮影の流れを差し替えて、切り出した範囲を記録する
+function fakeCapture(s, reply) {
+  const draws = [], asked = [];
+  s.w.captureBitmap = async () => ({ width: 100 });
+  s.w.OffscreenCanvas = class {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return { drawImage: (...a) => draws.push(a.slice(1, 5)) }; }
+    async convertToBlob() { return new s.w.Blob(['x'], { type: 'image/webp' }); }
+  };
+  const send = s.w.chrome.tabs.sendMessage;
+  s.w.chrome.tabs.sendMessage = async (id, msg, options) => {
+    if (msg.type === 'clip-of') { asked.push({ msg, options }); return reply(); }
+    return send(id, msg, options);
+  };
+  return { draws, asked };
+}
+const oldClip = { x: 5, y: 300, w: 10, h: 10, vw: 100 };
+const pickWithClip = (s) => s.receive({ type: 'picked', data: { kind: 'element', selector: '#a', tag: 'div' }, clip: oldClip }, 2);
+
+test('the element image is cut from where the element is now, asked of the frame that picked it', async () => {
+  const s = panel();
+  try {
+    const f = fakeCapture(s, () => ({ clip: { x: 5, y: 40, w: 10, h: 10, vw: 100 } }));
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pickWithClip(s);
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(f.asked.length, 1);
+    assert.equal(f.asked[0].options.frameId, 2);
+    assert.equal(f.asked[0].msg.target.selector, '#a');
+    assert.deepEqual(f.draws, [[5, 40, 10, 10]]);
+    assert.match(s.state.comments[0].targets[0].image, /^data:image\/webp/);
+  } finally { s.close(); }
+});
+
+test('no image is saved when the element has scrolled out of view before the capture', async () => {
+  const s = panel();
+  try {
+    const f = fakeCapture(s, () => ({ clip: null }));
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pickWithClip(s);
+    await new Promise(r => setTimeout(r, 200));
+    assert.deepEqual(f.draws, []);
+    assert.equal(s.state.comments[0].targets[0].image, '');
+  } finally { s.close(); }
+});
+
+test('the picked clip is used when the frame cannot answer', async () => {
+  const s = panel();
+  try {
+    const f = fakeCapture(s, () => { throw new Error('no receiver'); });
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pickWithClip(s);
+    await new Promise(r => setTimeout(r, 200));
+    assert.deepEqual(f.draws, [[5, 300, 10, 10]]);
+  } finally { s.close(); }
+});

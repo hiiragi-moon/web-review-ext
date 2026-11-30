@@ -492,3 +492,17 @@ test('focus for a comment the frame has not loaded yet still scrolls to it', asy
     assert.equal(s.top.document.querySelector('button').dataset.scrolled, 'yes');
   } finally { s.close(); }
 });
+
+test('clip-of answers the current visible clip of an element in parent page coordinates', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const target = { kind: 'element', selector: '#same', framePath: [] };
+    const top = await s.request(0, { type: 'clip-of', target });
+    assert.deepEqual(structuredClone(top), { clip: { x: 10, y: 15, w: 80, h: 25, vw: 1000 } });
+    const nested = await s.request(2, { type: 'clip-of', target: { ...target, framePath: ['#outer', '#inner'] } });
+    assert.deepEqual(structuredClone(nested), { clip: { x: 130, y: 105, w: 80, h: 25, vw: 1000 } });
+    const gone = await s.request(0, { type: 'clip-of', target: { ...target, selector: '#missing' } });
+    assert.deepEqual(structuredClone(gone), { clip: null });
+  } finally { s.close(); }
+});

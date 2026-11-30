@@ -506,7 +506,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     // Shift なしなら、ここで(同期で)選択を終える。ほかのフレームから続けて届いた分は受け取らない
     if (!msg.add) resetPickButton();
     const data = { ...msg.data, pageKey: keyOf(url), url, title: sender.tab.title || "" };
-    pickQueue = pickQueue.then(() => onPicked(data, msg.clip, !!msg.add)).catch(() => {});
+    const frameId = sender.frameId ?? 0;
+    pickQueue = pickQueue.then(() => onPicked(data, msg.clip, !!msg.add, frameId)).catch(() => {});
   }
   if (msg.type === "pick-error" && sender.tab) {
     endPicking();
@@ -541,10 +542,17 @@ async function closeForm() {
 
 // 要素の見えている範囲をタブの画面から切り出す。
 // captureVisibleTab は1秒に2回までなので、Shift で続けて選んだときは前の撮影から間をあける
-// (ちょうど 500ms だと上限にかかることがあるので余裕を持たせる)
+// (ちょうど 500ms だと上限にかかることがあるので余裕を持たせる)。
+// 待っている間にスクロールされてもずれないよう、撮る直前に relocate で範囲を聞き直す。
+// relocate が null を返したら(要素が見えなくなった)撮らない
 let lastClipAt = 0;
-async function captureClip(clip) {
+async function captureClip(clip, relocate = null) {
   await sleep(Math.max(0, lastClipAt + 600 - Date.now()));
+  if (relocate) {
+    const now = await relocate();
+    if (now === null) return "";
+    if (now) clip = now;
+  }
   lastClipAt = Date.now();
   const bmp = await captureBitmap();
   const s = bmp.width / clip.vw;
@@ -560,7 +568,13 @@ async function captureClip(clip) {
 
 // 選んだ場所を受け取る(届いた順に 1 件ずつ)。add は Shift で選んだか(選択を続ける)
 let pickQueue = Promise.resolve();
-async function onPicked(data, clip, add) {
+// 選んだフレームに、場所 t がいま見えている範囲を聞く。null = 見えていない、undefined = 答えがない(古いスクリプトなど)
+async function askClip(frameId, t) {
+  const r = await chrome.tabs.sendMessage(tab.id, { type: "clip-of", target: t }, { frameId }).catch(() => undefined);
+  return r && "clip" in r ? r.clip : undefined;
+}
+
+async function onPicked(data, clip, add, frameId = 0) {
   const to = addTo;
   if (!add) await endPicking();
   if (!to) await closeForm(); // 新しいコメントなら、前に書いていたコメントを確定する
@@ -568,7 +582,8 @@ async function onPicked(data, clip, add) {
     await send({ type: "hide-overlays" });
     try {
       await sleep(80);
-      data.image = await captureClip(clip).catch(() => "");
+      const t = toTarget(data);
+      data.image = await captureClip(clip, () => askClip(frameId, t)).catch(() => "");
     } finally {
       send({ type: "clip-done" });
     }

@@ -238,6 +238,16 @@
     return w >= 4 && h >= 4 ? { x, y, w, h, vw: innerWidth } : null;
   }
 
+  // 撮影の直前に、要素がいま見えている範囲を親ページの座標で返す(選んでから撮るまでにスクロールされてもずれないように)。
+  // 見つからない・見えていないなら null
+  async function currentClip(t) {
+    if (!t || t.kind === "text") return null;
+    let el = null;
+    try { el = document.querySelector(t.selector); } catch {}
+    const clip = el && isVisible(el) ? clipOf(el) : null;
+    return clip ? (await frames.context(clip)).clip : null;
+  }
+
   // 撮影のために隠したピンなどを戻す(サイドパネルから撮影済みの連絡が来ないときも時間で戻す)
   let overlayTimer = 0;
   function showOverlay() {
@@ -728,6 +738,10 @@
       else widen(msg.key === "ArrowUp");
     }
     if (msg.type === "ping") reply({ ok: true });
+    if (msg.type === "clip-of") {
+      currentClip(msg.target).then((clip) => reply({ clip }), () => reply({ clip: null }));
+      return true;
+    }
     if (msg.type === "panel-opened") connectPanel();
     if (msg.type === "dock-open") openDock();
     if (msg.type === "dock-close") closeDock();
