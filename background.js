@@ -1,6 +1,13 @@
-// アイコンクリックで右側にサイドパネルを開く
-chrome.runtime.onInstalled.addListener(() => {
+importScripts("model.js");
+
+// アイコンクリックで右側にサイドパネルを開く。
+// 更新したときは、保存済みのコメントを新しい形(場所を targets に持つ)へ移し替える
+chrome.runtime.onInstalled.addListener(async ({ reason } = {}) => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  if (reason !== "update") return;
+  const { comments } = await chrome.storage.local.get("comments");
+  const { list, changed } = ReviewModel.normalizeAll(comments);
+  if (changed) await chrome.storage.local.set({ comments: list });
 });
 
 // ---- 下パネル表示中のタブ(storage.session の dockTabs)。ショートカットの判断用に手元にも持つ ----
