@@ -464,3 +464,31 @@ test('Shift+mousedown while picking drops a leftover caret so the browser cannot
     assert.equal(s.top.getSelection().rangeCount, 0);
   } finally { s.close(); }
 });
+
+test('after a Shift element pick, Enter does nothing until an element is highlighted again', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait(150);
+    d.dispatchEvent(new s.top.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    s.send(0, { type: 'pick-key', key: 'Enter', shift: true });
+    await wait(150);
+    assert.equal(s.messages.filter(m => m.type === 'picked').length, 1);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});
+
+test('focus for a comment the frame has not loaded yet still scrolls to it', async () => {
+  const s = setup();
+  try {
+    await wait();
+    s.state.comments = [{ id: 'late', pageKey: 'https://claude.ai/artifact/example', targets: [{ kind: 'element', selector: '#same', framePath: [] }], createdAt: 1 }];
+    s.send(0, { type: 'focus', id: 'late' }); // storage の変更通知より先に届いた
+    await wait();
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, 'yes');
+  } finally { s.close(); }
+});

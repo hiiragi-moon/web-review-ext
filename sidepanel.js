@@ -108,6 +108,7 @@ async function addTarget(id, target, key) {
   const all = await getAll();
   const c = all.find((x) => x.id === id);
   if (!c) { notice("コメントが見つからないため、場所を追加できませんでした"); return false; }
+  if (c.resolved) { notice("解決済みのコメントには場所を追加できません"); return false; }
   if (key && c.pageKey !== key) { notice("別のページの場所は追加できません"); return false; }
   if (c.targets.some((t) => sameTarget(t, target))) { notice("その場所はすでに入っています"); return false; }
   c.targets.push(target);
@@ -131,7 +132,7 @@ async function removeTarget(id, index) {
 // 場所が変わったら、入力欄と一覧を描き直す
 async function afterTargetsChanged(id) {
   if (id === formId) await renderForm();
-  if (editing?.id === id) refresh();
+  if (editing?.id === id) await refresh(); // 描き終えてからフォーカスを戻す(描き直しで入力欄が作り直されるため)
 }
 
 // 入力欄に、書いているコメントの場所を出す
@@ -513,8 +514,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "pick-cancelled" && sender.tab) {
     pickQueue = pickQueue.then(async () => {
+      const id = addTo;
       await endPicking();
-      if (!$("#form").hidden) $("#text").focus();
+      focusInput(id);
     });
   }
 });
@@ -539,9 +541,10 @@ async function closeForm() {
 
 // 要素の見えている範囲をタブの画面から切り出す。
 // captureVisibleTab は1秒に2回までなので、Shift で続けて選んだときは前の撮影から間をあける
+// (ちょうど 500ms だと上限にかかることがあるので余裕を持たせる)
 let lastClipAt = 0;
 async function captureClip(clip) {
-  await sleep(Math.max(0, lastClipAt + 500 - Date.now()));
+  await sleep(Math.max(0, lastClipAt + 600 - Date.now()));
   lastClipAt = Date.now();
   const bmp = await captureBitmap();
   const s = bmp.width / clip.vw;
@@ -592,8 +595,18 @@ async function onPicked(data, clip, add) {
     // 続けて選ぶ。入力欄にはまだフォーカスを移さない(ページ上で続けて選べるように)
     addTo = id;
     const c = (await getAll()).find((x) => x.id === id);
-    if (c) $("#pick").textContent = `選択中：${c.targets.length} か所（Shift で追加、Enter・Esc で終了）`;
-  } else if (id === formId) {
+    if (c) $("#pick").textContent = `選択中：${c.targets.length} か所（Shift で追加、Esc で終了）`;
+  } else {
+    focusInput(id);
+  }
+}
+
+// 選択を終えたら、場所を足したコメントの入力欄へフォーカスを戻す(一覧の編集なら編集欄、新しいコメントなら入力欄)
+function focusInput(id) {
+  if (editing && (!id || editing.id === id)) {
+    editing.fresh = true; // 描き直したときにフォーカスする
+    refresh();
+  } else if (formId && !$("#form").hidden) {
     $("#text").focus();
   }
 }

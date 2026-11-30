@@ -157,7 +157,7 @@ test('Shift picks collect places into one comment and the button shows the count
     await wait();
     pick(s, '#b', true);
     await wait();
-    assert.equal(s.w.document.querySelector('#pick').textContent, '選択中：2 か所（Shift で追加、Enter・Esc で終了）');
+    assert.equal(s.w.document.querySelector('#pick').textContent, '選択中：2 か所（Shift で追加、Esc で終了）');
     assert.equal(picking(s), true);
     assert.equal(s.sent.some(m => m.type === 'stop-pick'), false);
     pick(s, '#c', false);
@@ -477,5 +477,69 @@ test('ending from the panel right after a Shift pick keeps the queued place in t
     await wait(); await wait();
     assert.equal(s.state.comments.length, 1);
     assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#a', '#b']);
+  } finally { s.close(); }
+});
+
+test('picking into a list edit puts the focus back in the edit box', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [{ ...two(), targets: [two().targets[0]] }];
+    await wait();
+    await clickEdit(s);
+    await wait();
+    await item(s).querySelector('.edit .add-target').onclick();
+    pick(s, '#b', false);
+    await wait(); await wait();
+    assert.equal(s.w.document.activeElement, item(s).querySelector('.edit textarea'));
+  } finally { s.close(); }
+});
+
+test('ending a pick from the page focuses the list edit, not the new-comment form', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [two()];
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#n', false); await wait(); // 新しいコメントの入力欄が開いている
+    await s.w.refresh();
+    const li = [...s.w.document.querySelectorAll('#list li.item')].find(l => l.dataset.id === 'm');
+    await [...li.querySelectorAll('.actions button')].find(b => b.textContent === '編集').onclick(new s.w.MouseEvent('click'));
+    await wait();
+    const edit = () => [...s.w.document.querySelectorAll('#list li.item')].find(l => l.dataset.id === 'm').querySelector('.edit');
+    await edit().querySelector('.add-target').onclick();
+    s.receive({ type: 'pick-cancelled' });
+    await wait(); await wait();
+    assert.equal(s.w.document.activeElement, edit().querySelector('textarea'));
+  } finally { s.close(); }
+});
+
+test('element captures for quick Shift picks are spaced to stay under the capture limit', async () => {
+  const s = panel();
+  try {
+    const at = [];
+    s.w.chrome.tabs.captureVisibleTab = async () => { at.push(Date.now()); throw new Error('stub'); };
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    const clip = { x: 0, y: 0, w: 10, h: 10, vw: 100 };
+    s.receive({ type: 'picked', data: { kind: 'element', selector: '#a', tag: 'div' }, clip, add: true });
+    s.receive({ type: 'picked', data: { kind: 'element', selector: '#b', tag: 'div' }, clip, add: true });
+    s.receive({ type: 'picked', data: { kind: 'element', selector: '#c', tag: 'div' }, clip, add: true });
+    await new Promise(r => setTimeout(r, 1700));
+    assert.equal(at.length, 3);
+    assert.ok(at[1] - at[0] >= 550 && at[2] - at[1] >= 550, `gaps ${at[1] - at[0]}, ${at[2] - at[1]}`);
+    assert.equal(s.state.comments[0].targets.length, 3);
+  } finally { s.close(); }
+});
+
+test('a comment resolved while collecting does not take more places', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true); await wait();
+    s.state.comments[0].resolved = true;
+    pick(s, '#b', true); await wait();
+    assert.equal(s.state.comments[0].targets.length, 1);
+    assert.equal(s.w.document.querySelector('#notice').textContent, '解決済みのコメントには場所を追加できません');
   } finally { s.close(); }
 });

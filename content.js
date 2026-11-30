@@ -245,9 +245,10 @@
     if (!shot && !frameShooting) host.style.display = "";
   }
 
-  // add のときは選択を続ける(Shift で場所を足す)。青い枠は次のホバーでまた出す
+  // add のときは選択を続ける(Shift で場所を足す)。青い枠は次にマウスを動かしたときにまた出す。
+  // それまでの Enter は何もしない(枠の見えない要素を選び直さない)
   function pickElement(el, add = false) {
-    if (add) hideHl();
+    if (add) clearHover();
     else stopPick();
     const image = imageOf(el);
     const data = {
@@ -590,10 +591,17 @@
     if (ch[KEY]) load();
   });
 
+  async function storedComment(id) {
+    const r = await chrome.storage.local.get(KEY);
+    const c = (r?.[KEY] || []).find((x) => x.id === id && x.pageKey === pageKey());
+    return c ? normalize(c) : null;
+  }
+
   // ---- サイドパネルからの指示 ----
   // index があればその場所だけ、無ければ A へスクロールして全部の場所を光らせる
-  function flash(msg) {
-    const c = comments.find((x) => x.id === msg.id);
+  async function flash(msg) {
+    // 保存の通知より先に届いたときは、保存されている内容から探す
+    const c = comments.find((x) => x.id === msg.id) || (await storedComment(msg.id));
     if (!c) return;
     const goal = c.targets[msg.index ?? 0];
     const lit = msg.index == null ? c.targets : goal ? [goal] : [];

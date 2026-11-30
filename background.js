@@ -5,9 +5,16 @@ importScripts("model.js");
 chrome.runtime.onInstalled.addListener(async ({ reason } = {}) => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   if (reason !== "update") return;
-  const { comments } = await chrome.storage.local.get("comments");
-  const { list, changed } = ReviewModel.normalizeAll(comments);
-  if (changed) await chrome.storage.local.set({ comments: list });
+  // 移し替えている間にサイドパネルが書き込んだ分を消さないよう、書く直前に読み直して変わっていたらやり直す
+  for (let i = 0; i < 5; i++) {
+    const { comments } = await chrome.storage.local.get("comments");
+    const { list, changed } = ReviewModel.normalizeAll(comments);
+    if (!changed) return;
+    const now = (await chrome.storage.local.get("comments")).comments;
+    if (JSON.stringify(now) !== JSON.stringify(comments)) continue;
+    await chrome.storage.local.set({ comments: list });
+    return;
+  }
 });
 
 // ---- 下パネル表示中のタブ(storage.session の dockTabs)。ショートカットの判断用に手元にも持つ ----

@@ -94,3 +94,17 @@ test('migration does not write when nothing changed', async () => {
   await Promise.all(w.chrome.runtime.onInstalled.fns.map(f => f({ reason: 'update' })));
   assert.equal(writes, 0);
 });
+
+test('migration keeps a comment written while it was migrating', async () => {
+  const w = worker({ comments: [{ id: 'a', selector: '#x' }] });
+  const get = w.chrome.storage.local.get;
+  let calls = 0;
+  w.chrome.storage.local.get = async k => {
+    const r = await get(k);
+    if (++calls === 1) { const snap = JSON.parse(JSON.stringify(r)); w.state.comments = [...w.state.comments, { id: 'b', targets: [] }]; return snap; }
+    return JSON.parse(JSON.stringify(r));
+  };
+  await Promise.all(w.chrome.runtime.onInstalled.fns.map(f => f({ reason: 'update' })));
+  assert.deepEqual(w.state.comments.map(c => c.id), ['a', 'b']);
+  assert.ok(w.state.comments[0].targets);
+});
