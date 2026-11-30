@@ -17,10 +17,20 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 button.primary:hover { background: #1d4ed8; }
 button.picking { background: #f59e0b; border-color: #f59e0b; }
 #notice { color: #b45309; font-size: 12px; }
-#target {
-  margin: 2px 0 8px; padding: 6px 8px; background: #fef9c3; border-left: 3px solid #eab308;
-  font-size: 12px; word-break: break-all; max-height: 6em; overflow-y: auto;
+/* 場所の並び(コメント欄・一覧で共通)。2 か所以上なら先頭に名前 A, B… のチップ */
+.targets { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+#targets { margin: 2px 0 6px; }
+.targets .place { display: flex; align-items: flex-start; gap: 6px; }
+.targets .place .quote { flex: 1; min-width: 0; margin: 0; }
+.chip {
+  flex: 0 0 auto; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid #eab308; border-radius: 4px;
+  background: #fff; color: #854d0e; font: bold 11px/18px system-ui, sans-serif; text-align: center; box-sizing: border-box;
 }
+button.chip { cursor: pointer; }
+button.chip:hover { background: #fef9c3; }
+.targets .remove { flex: 0 0 auto; padding: 0 6px; font-size: 12px; line-height: 18px; color: #6b7280; }
+.targets .remove:hover { color: #b91c1c; border-color: #fca5a5; }
+#addTarget { padding: 2px 8px; font-size: 12px; margin-bottom: 6px; }
 .row { display: flex; gap: 6px; margin-top: 6px; }
 #filter { display: flex; justify-content: space-between; color: #6b7280; font-size: 12px; }
 #list { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
@@ -63,7 +73,6 @@ footer .row button { flex: 1; }
   box-shadow: 0 0 6px 1px rgba(37, 99, 235, .6); pointer-events: none;
 }
 button:disabled { opacity: .6; cursor: default; }
-#target.has-image { max-height: none; }
 .edit { margin: 4px 0; }
 /* 解決コメント(解決済みのみ) */
 .resolution { margin: 6px 0; padding: 4px 6px; background: #f0fdf4; border-left: 3px solid #16a34a; white-space: pre-wrap; font-size: 12px; }

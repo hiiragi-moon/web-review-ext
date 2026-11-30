@@ -26,15 +26,16 @@ function panel({ otherWindow = false } = {}) {
       session: { get: async () => ({}), onChanged: event }, onChanged: event,
     },
   };
+  w.eval(fs.readFileSync('model.js', 'utf8'));
   w.eval(fs.readFileSync('sidepanel.js', 'utf8'));
-  const receive = (msg, frameId = 2) => handlers.forEach(f => f(msg, { tab, frameId }, () => {}));
+  const receive = (msg, frameId = 2) => handlers.forEach(f => f(msg, { tab: { ...tab }, frameId }, () => {}));
   const connect = (name) => {
     const fns = [];
     const p = { name, sender: { tab, frameId: 0 }, onDisconnect: { addListener: f => fns.push(f) }, postMessage() {}, disconnect() {} };
     connects.forEach(f => f(p));
     return fns; // 接続を受けた直後(awaitの前)に登録されているか見る
   };
-  return { w, state, sent, receive, connect, tabEvents, other, close: () => dom.window.close() };
+  return { w, tab, state, sent, receive, connect, tabEvents, other, close: () => dom.window.close() };
 }
 
 test('first frame selection wins, stops every frame and is saved under the tab URL', async () => {
@@ -47,7 +48,7 @@ test('first frame selection wins, stops every frame and is saved under the tab U
     await wait();
     assert.equal(s.state.comments.length, 1);
     assert.equal(s.state.comments[0].pageKey, 'https://claude.ai/artifact/example');
-    assert.deepEqual(structuredClone(s.state.comments[0].framePath), ['#artifact']);
+    assert.deepEqual(structuredClone(s.state.comments[0].targets[0].framePath), ['#artifact']);
     assert.ok(s.sent.some(m => m.type === 'stop-pick' && m.options === undefined));
   } finally { s.close(); }
 });
@@ -123,5 +124,137 @@ test('AI copy puts the visible comments on the clipboard as Markdown with list n
     await s.w.document.querySelector('#copyAi').onclick();
     assert.match(copied, /## 2\. 文字「ユーザ一覧」（解決済み）\n- 場所：`h1`\n- 前後の文：…【ユーザ一覧】ページ…\n- コメント：「ユーザー一覧」に統一\n- どう直したか：直した/);
     assert.match(s.w.document.querySelector('#notice').textContent, /3 件を Markdown でコピーしました/);
+  } finally { s.close(); }
+});
+
+const pick = (s, selector, add) => s.receive({ type: 'picked', data: { kind: 'element', selector, tag: 'div', text: selector }, add });
+const chips = (box) => [...box.querySelectorAll('.chip')].map(c => c.textContent);
+const picking = (s) => s.w.document.querySelector('#pick').classList.contains('picking');
+
+test('a plain pick saves a new comment with one place and opens the form', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    s.receive({ type: 'picked', data: { framePath: ['#artifact'], selector: '#target', text: 'Target' } });
+    await wait();
+    const c = s.state.comments[0];
+    assert.equal(c.targets.length, 1);
+    assert.deepEqual(structuredClone(c.targets[0].framePath), ['#artifact']);
+    assert.equal('selector' in c, false);
+    assert.equal(s.w.document.querySelector('#form').hidden, false);
+    assert.deepEqual(chips(s.w.document.querySelector('#targets')), []);
+    assert.match(s.w.document.querySelector('#targets').textContent, /Target/);
+  } finally { s.close(); }
+});
+
+test('Shift picks collect places into one comment and the button shows the count', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true);
+    await wait();
+    pick(s, '#b', true);
+    await wait();
+    assert.equal(s.w.document.querySelector('#pick').textContent, '選択中：2 か所（Shift で追加、Enter・Esc で終了）');
+    assert.equal(picking(s), true);
+    assert.equal(s.sent.some(m => m.type === 'stop-pick'), false);
+    pick(s, '#c', false);
+    await wait();
+    assert.equal(s.state.comments.length, 1);
+    assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#a', '#b', '#c']);
+    assert.ok(s.sent.some(m => m.type === 'stop-pick'));
+    assert.equal(picking(s), false);
+    assert.deepEqual(chips(s.w.document.querySelector('#targets')), ['A', 'B', 'C']);
+  } finally { s.close(); }
+});
+
+test('Escape while collecting keeps the collected places', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true);
+    await wait();
+    pick(s, '#b', true);
+    await wait();
+    s.receive({ type: 'pick-cancelled' });
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 2);
+    assert.equal(s.w.document.querySelector('#form').hidden, false);
+    assert.equal(picking(s), false);
+    // 次の選択は新しいコメントになる
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#c', false);
+    await wait();
+    assert.equal(s.state.comments.length, 2);
+  } finally { s.close(); }
+});
+
+test('the add button appends to the comment in the form', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', false);
+    await wait();
+    await s.w.document.querySelector('#addTarget').onclick();
+    assert.equal(picking(s), true);
+    pick(s, '#b', false);
+    await wait();
+    assert.equal(s.state.comments.length, 1);
+    assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#a', '#b']);
+    assert.deepEqual(chips(s.w.document.querySelector('#targets')), ['A', 'B']);
+  } finally { s.close(); }
+});
+
+test('picking the same place again or a place on another page does not add it', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true);
+    await wait();
+    pick(s, '#a', true);
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 1);
+    assert.equal(s.w.document.querySelector('#notice').textContent, 'その場所はすでに入っています');
+    s.tab.url = 'https://claude.ai/artifact/other';
+    pick(s, '#b', true);
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 1);
+    assert.equal(s.w.document.querySelector('#notice').textContent, '別のページの場所は追加できません');
+  } finally { s.close(); }
+});
+
+test('Shift+Enter pressed in the panel is forwarded with shift', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    s.w.document.body.dispatchEvent(new s.w.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    await wait();
+    assert.ok(s.sent.some(m => m.type === 'pick-key' && m.key === 'Enter' && m.shift === true));
+  } finally { s.close(); }
+});
+
+test('removing a place relabels the rest and the last place cannot be removed', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true); await wait();
+    pick(s, '#b', true); await wait();
+    pick(s, '#c', false); await wait();
+    const box = s.w.document.querySelector('#targets');
+    await box.querySelectorAll('.remove')[1].onclick(new s.w.MouseEvent('click'));
+    await wait();
+    assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#a', '#c']);
+    assert.deepEqual(chips(box), ['A', 'B']);
+    await box.querySelectorAll('.remove')[0].onclick(new s.w.MouseEvent('click'));
+    await wait();
+    assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#c']);
+    assert.equal(box.querySelectorAll('.remove').length, 0);
   } finally { s.close(); }
 });

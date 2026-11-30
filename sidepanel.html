@@ -20,7 +20,8 @@
   </header>
 
   <section id="form" hidden>
-    <div id="target"></div>
+    <div id="targets" class="targets"></div>
+    <button id="addTarget" title="このコメントに場所を足す(選択中に Shift を押しながら選んでも足せます)">＋ 場所を追加</button>
     <textarea id="text" rows="4" placeholder="コメントを入力(自動で保存されます)"></textarea>
     <div class="row">
       <button id="save" class="primary">保存</button>
@@ -45,6 +46,7 @@
     </div>
   </footer>
 
+  <script src="model.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
