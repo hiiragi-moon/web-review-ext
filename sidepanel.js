@@ -650,14 +650,29 @@ function aiMarkdown(list, { title, url, showDone }) {
     `- 件数：未解決 ${open} 件 / 全 ${list.length} 件${showDone ? "（解決済みも含めて載せています）" : "（未解決のみ載せています）"}`,
     "- 「場所」は CSS セレクタです。対象の文言とあわせて、コードの該当箇所を探してください。",
   ];
+  // 場所 1 つ分の行(見出しの対象部分と、iframe・場所・前後の文・画像)
+  const head = (t) => {
+    const isText = t.kind === "text";
+    const target = isText ? clip(t.quote, 200) : clip(t.text, 120);
+    return `${isText ? "文字" : `<${t.tag || "要素"}>`}${target ? `「${target}」` : ""}`;
+  };
+  const where = (t) => {
+    const rows = [];
+    if (t.framePath?.length) rows.push(`- iframe：\`${t.framePath.join("` → `")}\``);
+    if (t.selector) rows.push(`- 場所：\`${t.selector}\``);
+    if (t.kind === "text" && t.range) rows.push(`- 前後の文：…${clip(t.range.prefix, 40)}【${clip(t.quote, 200)}】${clip(t.range.suffix, 40)}…`);
+    if (t.kind !== "text" && t.image && !t.image.startsWith("data:")) rows.push(`- 画像：${t.image}`);
+    return rows;
+  };
+  if (items.some(({ c }) => c.targets.length > 1)) out.push("- 1 件に場所が複数あるときは A・B… と名前を付けています。コメント中の A・B はこの名前です。");
   for (const { c, no } of items) {
-    const isText = c.targets[0].kind === "text";
-    const target = isText ? clip(c.targets[0].quote, 200) : clip(c.targets[0].text, 120);
-    out.push("", `## ${no}. ${isText ? "文字" : `<${c.targets[0].tag || "要素"}>`}${target ? `「${target}」` : ""}${c.resolved ? "（解決済み）" : ""}`);
-    if (c.targets[0].framePath?.length) out.push(`- iframe：\`${c.targets[0].framePath.join("` → `")}\``);
-    if (c.targets[0].selector) out.push(`- 場所：\`${c.targets[0].selector}\``);
-    if (isText && c.targets[0].range) out.push(`- 前後の文：…${clip(c.targets[0].range.prefix, 40)}【${clip(c.targets[0].quote, 200)}】${clip(c.targets[0].range.suffix, 40)}…`);
-    if (!isText && c.targets[0].image && !c.targets[0].image.startsWith("data:")) out.push(`- 画像：${c.targets[0].image}`);
+    const done = c.resolved ? "（解決済み）" : "";
+    if (c.targets.length > 1) {
+      out.push("", `## ${no}. ${c.targets.length}か所（${c.targets.map((_, i) => label(i)).join("・")}）${done}`);
+      c.targets.forEach((t, i) => out.push(`### ${label(i)}：${head(t)}`, ...where(t)));
+    } else {
+      out.push("", `## ${no}. ${head(c.targets[0])}${done}`, ...where(c.targets[0]));
+    }
     out.push(`- コメント：${lines(c.comment) || "(コメント未入力)"}`);
     if (c.resolved && c.resolution) out.push(`- どう直したか：${lines(c.resolution)}`);
     if (c.author) out.push(`- 記入者：${c.author}`);
@@ -707,21 +722,10 @@ $("#json").onclick = async () => {
   await currentTab();
   const list = await pageComments();
   const data = {
+    version: 2,
     title: (tab && tab.title) || (list[0] && list[0].title) || "",
     url: tab ? tab.url : pageKey,
-    items: list.map((c, i) => ({
-      no: i + 1,
-      selector: c.targets[0].selector,
-      framePath: c.targets[0].framePath || [],
-      tag: c.targets[0].tag,
-      kind: c.targets[0].kind || "element",
-      targetText: c.targets[0].kind === "text" ? c.targets[0].quote : c.targets[0].text,
-      targetImage: c.targets[0].image || "",
-      comment: c.comment,
-      resolution: c.resolved ? c.resolution || "" : "",
-      author: c.author,
-      resolved: !!c.resolved,
-    })),
+    items: list.map((c, i) => jsonItem(c, i + 1)),
   };
   let name = "review-comments";
   try {

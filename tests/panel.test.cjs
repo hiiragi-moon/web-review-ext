@@ -338,3 +338,49 @@ test('resolved comments cannot add or remove places', async () => {
     assert.equal(item(s).querySelectorAll('.add-target, .remove').length, 0);
   } finally { s.close(); }
 });
+
+const multiComment = () => ({ id: 'q', pageKey: key, comment: 'B のボタンの色を A に合わせる', author: '山田', createdAt: 1, targets: [
+  { kind: 'element', selector: 'form > button.primary', framePath: [], tag: 'button', text: '送信', image: 'data:image/webp;base64,xx' },
+  { kind: 'text', selector: 'p.lead', framePath: ['iframe#help'], tag: 'p', text: 'お問い合わせ', quote: 'お問い合わせはこちら', range: { start: 0, prefix: '', suffix: '' }, image: '' }] });
+
+test('AI copy lists lettered places for a multi-place comment', async () => {
+  const s = panel();
+  try {
+    let copied = '';
+    Object.defineProperty(s.w.navigator, 'clipboard', { value: { writeText: async t => { copied = t; } } });
+    s.state.comments = [multiComment()];
+    await wait();
+    await s.w.document.querySelector('#copyAi').onclick();
+    assert.match(copied, /## 1\. 2か所（A・B）\n### A：<button>「送信」\n- 場所：`form > button\.primary`\n### B：文字「お問い合わせはこちら」\n- iframe：`iframe#help`\n- 場所：`p\.lead`\n- 前後の文：…【お問い合わせはこちら】…\n- コメント：B のボタンの色を A に合わせる\n- 記入者：山田/);
+    assert.match(copied, /1 件に場所が複数あるときは A・B… と名前を付けています/);
+  } finally { s.close(); }
+});
+
+test('AI copy leaves out the place-name note when every comment has one place', async () => {
+  const s = panel();
+  try {
+    let copied = '';
+    Object.defineProperty(s.w.navigator, 'clipboard', { value: { writeText: async t => { copied = t; } } });
+    s.state.comments = [{ ...multiComment(), targets: [multiComment().targets[0]] }];
+    await wait();
+    await s.w.document.querySelector('#copyAi').onclick();
+    assert.doesNotMatch(copied, /名前を付けています/);
+    assert.match(copied, /## 1\. <button>「送信」\n- 場所：/);
+  } finally { s.close(); }
+});
+
+test('JSON export has version 2 and targets', async () => {
+  const s = panel();
+  try {
+    let blob = null;
+    s.w.URL.createObjectURL = b => { blob = b; return 'blob:x'; };
+    s.w.HTMLAnchorElement.prototype.click = function() {};
+    s.state.comments = [multiComment()];
+    await wait();
+    await s.w.document.querySelector('#json').onclick();
+    const data = JSON.parse(await blob.text());
+    assert.equal(data.version, 2);
+    assert.equal(data.items[0].no, 1);
+    assert.deepEqual(data.items[0].targets.map(t => [t.label, t.selector, t.text]), [['A', 'form > button.primary', '送信'], ['B', 'p.lead', 'お問い合わせはこちら']]);
+  } finally { s.close(); }
+});
