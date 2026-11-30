@@ -5,6 +5,7 @@ const { JSDOM } = require('jsdom');
 
 const content = fs.readFileSync('content.js', 'utf8');
 const helper = fs.existsSync('frames.js') ? fs.readFileSync('frames.js', 'utf8') : '';
+const model = fs.readFileSync('model.js', 'utf8');
 const wait = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
 function setup({ crossOrigin = false, initialPicking = false } = {}) {
@@ -67,6 +68,7 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
         onChanged: { addListener: f => changed.push(f) },
       },
     };
+    w.eval(model);
     if (helper) w.eval(helper);
     w.eval(content);
   });
@@ -148,7 +150,7 @@ test('PDF frame targets use parent page coordinates and hide overlays until capt
     s.changed.forEach(f => f({ comments: {} }));
     await wait();
     const targets = await s.request(2, { type: 'shot-frame-begin' });
-    assert.deepEqual(structuredClone(targets), [{ id: 'nested', text: false, rects: [{ x: 130, y: 105, w: 80, h: 25 }] }]);
+    assert.deepEqual(structuredClone(targets), [{ id: 'nested', index: 0, text: false, rects: [{ x: 130, y: 105, w: 80, h: 25 }] }]);
     const overlay = s.nested.document.querySelector('div');
     assert.equal(overlay.style.display, 'none');
     s.send(2, { type: 'shot-frame-end' });
@@ -205,7 +207,7 @@ test('full-page PDF retains iframe targets below the current top viewport', asyn
     s.changed.forEach(f => f({ comments: {} }));
     await wait();
     const targets = await s.request(2, { type: 'shot-frame-begin' });
-    assert.deepEqual(structuredClone(targets), [{ id: 'below-fold', text: false, rects: [{ x: 130, y: 945, w: 80, h: 25 }] }]);
+    assert.deepEqual(structuredClone(targets), [{ id: 'below-fold', index: 0, text: false, rects: [{ x: 130, y: 945, w: 80, h: 25 }] }]);
   } finally { s.close(); }
 });
 
@@ -331,5 +333,162 @@ test('Enter picks the highlighted element like a click, from the page or from th
     assert.equal(picked.length, 1);
     assert.equal(picked[0].frame, 2);
     assert.deepEqual(picked[0].data.framePath, ['#outer', '#inner']);
+  } finally { s.close(); }
+});
+
+const multi = () => [
+  { id: 'one', pageKey: 'https://claude.ai/artifact/example', targets: [{ kind: 'element', selector: '#same', framePath: [] }], createdAt: 1 },
+  { id: 'two', pageKey: 'https://claude.ai/artifact/example', createdAt: 2, targets: [
+    { kind: 'element', selector: '#same', framePath: [] },
+    { kind: 'element', selector: '#same', framePath: ['#outer', '#inner'] }] },
+];
+const pinsOf = w => [...w.document.querySelector('div').shadowRoot.querySelectorAll('.pin')].map(p => p.textContent);
+
+test('a comment with places in the top page and a nested frame gets lettered pins in each frame', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    assert.deepEqual(pinsOf(s.top), ['1', '2A']);
+    assert.deepEqual(pinsOf(s.child), []);
+    assert.deepEqual(pinsOf(s.nested), ['2B']);
+  } finally { s.close(); }
+});
+
+test('focus with an index scrolls only that place; without an index it scrolls to A', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    s.windows.forEach((_, i) => s.send(i, { type: 'focus', id: 'two', index: 1 }));
+    await wait();
+    assert.equal(s.nested.document.querySelector('button').dataset.scrolled, 'yes');
+    assert.equal(s.top.document.querySelector('#outer').dataset.scrolled, 'yes');
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, undefined);
+    s.windows.forEach(w => w.document.querySelectorAll('[data-scrolled]').forEach(e => delete e.dataset.scrolled));
+    s.windows.forEach((_, i) => s.send(i, { type: 'focus', id: 'two' }));
+    await wait();
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, 'yes');
+    assert.equal(s.nested.document.querySelector('button').dataset.scrolled, undefined);
+    assert.equal(s.top.document.querySelector('#outer').dataset.scrolled, undefined);
+  } finally { s.close(); }
+});
+
+test('PDF targets are reported per place with their index', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    const top = await s.request(0, { type: 'shot-begin' });
+    s.send(0, { type: 'shot-end' });
+    assert.deepEqual(top.targets.filter(t => t.id).map(t => [t.id, t.index]), [['one', 0], ['two', 0]]);
+    const nested = await s.request(2, { type: 'shot-frame-begin' });
+    assert.deepEqual(structuredClone(nested).map(t => [t.id, t.index, t.rects.length]), [['two', 1, 1]]);
+  } finally { s.close(); }
+});
+
+test('Shift+click adds a place and keeps picking; a plain click ends picking', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait(150);
+    let picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].add, true);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 16, clientY: 21 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0 }));
+    await wait(150);
+    picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 2);
+    assert.equal(picked[1].add, false);
+    assert.equal(d.documentElement.style.cursor, '');
+  } finally { s.close(); }
+});
+
+test('Shift+Enter from the page or the panel adds the highlighted element and keeps picking', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    await wait(150);
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 16, clientY: 21 }));
+    s.send(0, { type: 'pick-key', key: 'Enter', shift: true });
+    await wait(150);
+    const picked = s.messages.filter(m => m.type === 'picked');
+    assert.deepEqual(picked.map(m => m.add), [true, true]);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});
+
+test('adding text with Shift clears the selection so the next drag starts fresh', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    const r = d.createRange();
+    r.selectNodeContents(d.querySelector('button'));
+    s.top.getSelection().addRange(r);
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait();
+    const picked = s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].data.kind, 'text');
+    assert.equal(picked[0].add, true);
+    assert.equal(s.top.getSelection().isCollapsed, true);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});
+
+test('Shift+mousedown while picking drops a leftover caret so the browser cannot extend it into text', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    const r = d.createRange();
+    r.setStart(d.querySelector('button').firstChild, 2);
+    s.top.getSelection().addRange(r); // 前のクリックで残った見えないカーソル
+    d.dispatchEvent(new s.top.MouseEvent('mousedown', { button: 0, shiftKey: true }));
+    assert.equal(s.top.getSelection().rangeCount, 0);
+  } finally { s.close(); }
+});
+
+test('after a Shift element pick, Enter does nothing until an element is highlighted again', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    d.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    d.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0, shiftKey: true }));
+    await wait(150);
+    d.dispatchEvent(new s.top.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    s.send(0, { type: 'pick-key', key: 'Enter', shift: true });
+    await wait(150);
+    assert.equal(s.messages.filter(m => m.type === 'picked').length, 1);
+    assert.equal(d.documentElement.style.cursor, 'crosshair');
+  } finally { s.close(); }
+});
+
+test('focus for a comment the frame has not loaded yet still scrolls to it', async () => {
+  const s = setup();
+  try {
+    await wait();
+    s.state.comments = [{ id: 'late', pageKey: 'https://claude.ai/artifact/example', targets: [{ kind: 'element', selector: '#same', framePath: [] }], createdAt: 1 }];
+    s.send(0, { type: 'focus', id: 'late' }); // storage の変更通知より先に届いた
+    await wait();
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, 'yes');
   } finally { s.close(); }
 });

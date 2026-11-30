@@ -43,3 +43,10 @@ li.done .num { background: #16a34a; }
   .toolbar { display: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+/* 場所が 2 か所以上のときは、先頭に名前 A, B… を付けて並べる */
+.places .place { display: flex; align-items: flex-start; gap: 6px; }
+.places .place .target { flex: 1; min-width: 0; }
+.places .chip {
+  flex: 0 0 auto; margin-top: 6px; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid #eab308; border-radius: 4px;
+  color: #854d0e; font: bold 11px/18px system-ui, sans-serif; text-align: center;
+}

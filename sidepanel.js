@@ -1,5 +1,6 @@
 const KEY = "comments";
 const $ = (s) => document.querySelector(s);
+const { toTarget, normalizeAll, sameTarget, label, targetSummary, byOrder, pinLabel, jsonItem } = ReviewModel;
 
 let tab = null;
 let pageKey = "";
@@ -23,7 +24,8 @@ async function currentTab() {
   tab = t;
   pageKey = t ? keyOf(t.url) : "";
 }
-async function getAll() { return (await chrome.storage.local.get(KEY))[KEY] || []; }
+// 読み込んだ直後に新しい形(場所を targets に持つ)へそろえる。更新直後で移し替えが終わる前でも壊れない
+async function getAll() { return normalizeAll((await chrome.storage.local.get(KEY))[KEY]).list; }
 async function setAll(v) { await chrome.storage.local.set({ [KEY]: v }); }
 // id のコメントに patch を書き込む
 async function update(id, patch) {
@@ -50,25 +52,94 @@ function ask(msg) {
   return chrome.tabs.sendMessage(tab.id, msg, { frameId: 0 }).catch(() => null);
 }
 
-// 対象の表示(文字なら選んだ文字、画像ならその画像・撮影した要素、それ以外は要素内の文字かタグ名)
+// 場所 1 つの表示(文字なら選んだ文字、画像ならその画像・撮影した要素、それ以外は要素内の文字かタグ名)
 // 長い文字は省略せず、枠の中でスクロールして読む
-function renderTarget(box, c) {
+function renderTarget(box, t) {
   box.textContent = "";
-  box.classList.toggle("has-image", !!c.image);
-  if (c.image) {
+  box.classList.toggle("has-image", !!t.image);
+  if (t.image) {
     const img = document.createElement("img");
-    img.src = c.image;
-    img.alt = c.text || "";
-    img.onerror = () => { box.classList.remove("has-image"); box.textContent = `<${c.tag}>`; };
+    img.src = t.image;
+    img.alt = t.text || "";
+    img.onerror = () => { box.classList.remove("has-image"); box.textContent = `<${t.tag}>`; };
     box.appendChild(img);
     return;
   }
-  const shown = c.kind === "text" ? c.quote.replace(/\s+/g, " ") : c.text;
-  box.textContent = shown ? `「${shown}」` : `<${c.tag}>`;
+  box.textContent = targetSummary(t);
 }
 
-// レビュー番号の並び(並べ替えた順 order → なければ作成順)
-const byOrder = (a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt);
+// コメントの場所を並べる。2 か所以上なら先頭に名前(A, B…)のチップを付ける。
+// removable なら × で外せる(最後の 1 か所は外せない)。onFocus があればチップでその場所へ飛ぶ
+function renderTargets(box, c, { removable = false, onFocus = null } = {}) {
+  box.textContent = "";
+  box.classList.add("targets");
+  const many = c.targets.length > 1;
+  c.targets.forEach((t, i) => {
+    const row = document.createElement("div");
+    row.className = "place";
+    if (many) {
+      const chip = document.createElement(onFocus ? "button" : "span");
+      chip.className = "chip";
+      chip.textContent = label(i);
+      if (onFocus) {
+        chip.title = `${label(i)} の場所を表示`;
+        chip.onclick = (e) => { e.stopPropagation(); onFocus(i); };
+      }
+      row.appendChild(chip);
+    }
+    const q = document.createElement("div");
+    q.className = "quote";
+    renderTarget(q, t);
+    row.appendChild(q);
+    if (removable && many) {
+      const x = document.createElement("button");
+      x.className = "remove";
+      x.title = "この場所を外す";
+      x.textContent = "×";
+      x.onclick = async (e) => { e.stopPropagation(); await removeTarget(c.id, i); };
+      row.appendChild(x);
+    }
+    box.appendChild(row);
+  });
+}
+
+// id のコメントに場所を足す。同じ場所・別のページの場所は足さない
+async function addTarget(id, target, key) {
+  const all = await getAll();
+  const c = all.find((x) => x.id === id);
+  if (!c) { notice("コメントが見つからないため、場所を追加できませんでした"); return false; }
+  if (c.resolved) { notice("解決済みのコメントには場所を追加できません"); return false; }
+  if (key && c.pageKey !== key) { notice("別のページの場所は追加できません"); return false; }
+  if (c.targets.some((t) => sameTarget(t, target))) { notice("その場所はすでに入っています"); return false; }
+  c.targets.push(target);
+  c.updatedAt = Date.now();
+  await setAll(all);
+  await afterTargetsChanged(id);
+  return true;
+}
+
+// id のコメントから index の場所を外す(後ろの名前は繰り上がる)。1 か所しかなければ何もしない
+async function removeTarget(id, index) {
+  const all = await getAll();
+  const c = all.find((x) => x.id === id);
+  if (!c || c.targets.length < 2 || c.resolved) return;
+  c.targets.splice(index, 1);
+  c.updatedAt = Date.now();
+  await setAll(all);
+  await afterTargetsChanged(id);
+}
+
+// 場所が変わったら、入力欄と一覧を描き直す
+async function afterTargetsChanged(id) {
+  if (id === formId) await renderForm();
+  if (editing?.id === id) await refresh(); // 描き終えてからフォーカスを戻す(描き直しで入力欄が作り直されるため)
+}
+
+// 入力欄に、書いているコメントの場所を出す
+async function renderForm() {
+  const c = (await getAll()).find((x) => x.id === formId);
+  if (c) renderTargets($("#targets"), c, { removable: true });
+}
 
 async function pageComments() {
   const all = await getAll();
@@ -141,7 +212,8 @@ $("#list").addEventListener("dragleave", (e) => {
 // 編集中の状態(一覧が描き直されても編集を続けられるよう保持する)
 // field: "comment"=コメント本文(未解決のみ) / "resolution"=解決コメント(解決済みのみ)
 // 入力は自動で保存する(「保存」を押し忘れても残る)。「キャンセル」/Esc は編集前に戻す
-let editing = null; // { id, field, draft, orig, fresh }
+// 本文の編集では場所も変えられる。origTargets は編集前の場所(キャンセルで戻す)
+let editing = null; // { id, field, draft, orig, origTargets?, fresh }
 let editTimer = 0;
 
 async function writeEdit() {
@@ -160,7 +232,8 @@ async function cancelEdit() {
   clearTimeout(editTimer);
   const e = editing;
   editing = null;
-  if (e) await update(e.id, { [e.field]: e.orig });
+  endPickingInto(e?.id); // キャンセルしたあとに選んだ場所が残らないようにする
+  if (e) await update(e.id, { [e.field]: e.orig, ...(e.origTargets ? { targets: e.origTargets } : {}) });
   refresh();
 }
 
@@ -187,7 +260,7 @@ function editor(c, li) {
   };
   ta.onkeydown = (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEdit();
-    if (e.key === "Escape") cancelEdit();
+    if (e.key === "Escape" && !isPicking()) cancelEdit(); // 選択中の Esc は選択を終えるだけ
   };
   const row = document.createElement("div");
   row.className = "row";
@@ -200,6 +273,14 @@ function editor(c, li) {
   cancel.textContent = "キャンセル";
   cancel.onclick = cancelEdit;
   row.append(ok, cancel);
+  if (editing.origTargets) {
+    const add = document.createElement("button");
+    add.className = "add-target";
+    add.textContent = "＋ 場所を追加";
+    add.title = "このコメントに場所を足す(選択中に Shift を押しながら選んでも足せます)";
+    add.onclick = () => (isPicking() ? undefined : startPick(c.id));
+    row.append(add);
+  }
   box.append(ta, row);
   if (editing.fresh) { // 開いたときだけフォーカスする(描き直しのたびに奪わない)
     editing.fresh = false;
@@ -261,12 +342,15 @@ async function refresh() {
     meta.append(num, who);
 
     const quote = document.createElement("div");
-    quote.className = "quote";
-    renderTarget(quote, c);
 
     // 未解決は本文、解決済みは解決コメントだけを編集できる
     if (editing?.id === c.id && (editing.field === "resolution") !== !!c.resolved) editing = null;
     const isEditing = editing && editing.id === c.id;
+    // 本文の編集中は場所を外せる(項目のクリックは A へ、チップはその場所へ飛ぶ)
+    renderTargets(quote, c, {
+      removable: !!(isEditing && editing.origTargets),
+      onFocus: (index) => send({ type: "focus", id: c.id, index }),
+    });
     const body = isEditing && editing.field === "comment" ? editor(c, li) : document.createElement("div");
     if (!(isEditing && editing.field === "comment")) {
       body.className = "body" + (c.comment ? "" : " empty");
@@ -299,6 +383,7 @@ async function refresh() {
       const field = c.resolved ? "resolution" : "comment";
       const value = c[field] || "";
       editing = { id: c.id, field, draft: value, orig: value, fresh: true };
+      if (field === "comment") editing.origTargets = JSON.parse(JSON.stringify(c.targets));
       refresh();
     };
     const del = document.createElement("button");
@@ -306,6 +391,7 @@ async function refresh() {
     del.onclick = async (e) => {
       e.stopPropagation();
       if (!confirm("このコメントを削除しますか?")) return;
+      endPickingInto(c.id);
       await setAll((await getAll()).filter((x) => x.id !== c.id));
     };
     actions.append(edit, done, del);
@@ -315,7 +401,7 @@ async function refresh() {
     if (resolution) content.append(resolution);
     content.append(actions);
     li.append(grip, content);
-    li.onclick = () => send({ type: "focus", id: c.id, selector: c.selector, framePath: c.framePath || [] });
+    li.onclick = () => send({ type: "focus", id: c.id });
     ul.appendChild(li);
   });
   const open = list.filter((c) => !c.resolved).length;
@@ -323,15 +409,38 @@ async function refresh() {
 }
 
 // ---- 要素選択 → コメント入力 ----
+// 次に選んだ場所を足す先のコメント id(null なら新しいコメントを作る)。
+// 「＋ 場所を追加」と、Shift で続けて選んでいる間に使う
+let addTo = null;
+const isPicking = () => $("#pick").classList.contains("picking");
+
+// 選択を終える(集めた場所はそのまま残す)。足す先(addTo)は、受け取り待ちの場所を処理し終えてから外す。
+// すぐに外すと、直前の Shift 選択がまだ処理中のとき、その場所が別のコメントになってしまう
+function endPicking() {
+  resetPickButton();
+  pickQueue = pickQueue.then(() => { addTo = null; });
+  return send({ type: "stop-pick" });
+}
+
+// そのコメントに場所を足している最中なら選択を終える(取り消し・削除・編集のキャンセルのとき)
+function endPickingInto(id) {
+  if (id && addTo === id && isPicking()) endPicking();
+}
+
 $("#pick").onclick = async () => {
-  // 選択中にもう一度押したら中止
-  if ($("#pick").classList.contains("picking")) {
-    await send({ type: "stop-pick" });
-    resetPickButton();
-    return;
-  }
+  // 選択中にもう一度押したら終える
+  if (isPicking()) return endPicking();
+  await startPick(null);
+};
+$("#addTarget").onclick = () => (formId && !isPicking() ? startPick(formId) : undefined);
+
+// 選択を始める。to があれば、選んだ場所をそのコメントに足す
+async function startPick(to) {
+  await pickQueue; // 前の選択の後片付け(addTo を外す)を先に済ませる
+  addTo = to;
   await currentTab();
   if (!tab || !/^https?:/.test(tab.url || "")) {
+    addTo = null;
     notice("このページでは使えません(http/https のページを開いてください)");
     return;
   }
@@ -341,9 +450,10 @@ $("#pick").onclick = async () => {
   const ok = await send({ type: "start-pick" });
   if (!ok) {
     resetPickButton();
+    addTo = null;
     notice("ページを再読み込みしてからもう一度お試しください");
   }
-};
+}
 
 let shortcut = "";
 function resetPickButton() {
@@ -359,15 +469,16 @@ chrome.runtime.sendMessage({ type: "get-shortcut" }).then((s) => {
   if (!$("#pick").classList.contains("picking")) resetPickButton();
 }).catch(() => {});
 
-// 選択中は、パネル側で押した ↑↓(外側・内側の要素)・Enter(決定)・Esc(中止)もページで押したのと同じにする
+// 選択中は、パネル側で押した ↑↓(外側・内側の要素)・Enter(決定、Shift で足して続ける)・Esc(終了)も
+// ページで押したのと同じにする。Esc は選択を終えるだけで、入力欄や編集のキャンセルにはならない
 addEventListener("keydown", (e) => {
-  if (!$("#pick").classList.contains("picking")) return;
+  if (!isPicking()) return;
   if (e.key === "ArrowUp" || e.key === "ArrowDown" || (e.key === "Enter" && !e.isComposing && !/^(TEXTAREA|INPUT)$/.test(e.target.tagName))) {
     e.preventDefault();
-    send({ type: "pick-key", key: e.key });
+    send({ type: "pick-key", key: e.key, shift: e.shiftKey });
   } else if (e.key === "Escape") {
     e.preventDefault();
-    $("#pick").click();
+    endPicking();
   }
 });
 
@@ -390,18 +501,23 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "get-report" && report && msg.id === report.id) reply(report);
   // ページからの通知は、いま扱っているタブのものだけ受け取る(別のパネルと取り合わない)
   if (sender.tab && tab && sender.tab.id !== tab.id) return;
-  if (msg.type === "picked" && sender.tab && $("#pick").classList.contains("picking")) {
+  if (msg.type === "picked" && sender.tab && isPicking()) {
     const url = sender.tab.url || tab?.url || "";
-    onPicked({ ...msg.data, pageKey: keyOf(url), url, title: sender.tab.title || "" }, msg.clip);
+    // Shift なしなら、ここで(同期で)選択を終える。ほかのフレームから続けて届いた分は受け取らない
+    if (!msg.add) resetPickButton();
+    const data = { ...msg.data, pageKey: keyOf(url), url, title: sender.tab.title || "" };
+    pickQueue = pickQueue.then(() => onPicked(data, msg.clip, !!msg.add)).catch(() => {});
   }
   if (msg.type === "pick-error" && sender.tab) {
-    resetPickButton();
-    send({ type: "stop-pick" });
+    endPicking();
     notice(msg.error || "フレーム内の要素を選択できませんでした");
   }
   if (msg.type === "pick-cancelled" && sender.tab) {
-    resetPickButton();
-    send({ type: "stop-pick" });
+    pickQueue = pickQueue.then(async () => {
+      const id = addTo;
+      await endPicking();
+      focusInput(id);
+    });
   }
 });
 
@@ -423,8 +539,13 @@ async function closeForm() {
   $("#list .writing")?.classList.remove("writing");
 }
 
-// 要素の見えている範囲をタブの画面から切り出す
+// 要素の見えている範囲をタブの画面から切り出す。
+// captureVisibleTab は1秒に2回までなので、Shift で続けて選んだときは前の撮影から間をあける
+// (ちょうど 500ms だと上限にかかることがあるので余裕を持たせる)
+let lastClipAt = 0;
 async function captureClip(clip) {
+  await sleep(Math.max(0, lastClipAt + 600 - Date.now()));
+  lastClipAt = Date.now();
   const bmp = await captureBitmap();
   const s = bmp.width / clip.vw;
   const [sx, sy, sw, sh] = [clip.x * s, clip.y * s, clip.w * s, clip.h * s];
@@ -437,10 +558,12 @@ async function captureClip(clip) {
   return toDataURL(await cv.convertToBlob({ type: "image/webp", quality: 0.7 }));
 }
 
-async function onPicked(data, clip) {
-  resetPickButton();
-  await send({ type: "stop-pick" });
-  await closeForm(); // 前に書いていたコメントを確定する
+// 選んだ場所を受け取る(届いた順に 1 件ずつ)。add は Shift で選んだか(選択を続ける)
+let pickQueue = Promise.resolve();
+async function onPicked(data, clip, add) {
+  const to = addTo;
+  if (!add) await endPicking();
+  if (!to) await closeForm(); // 新しいコメントなら、前に書いていたコメントを確定する
   if (clip) {
     await send({ type: "hide-overlays" });
     try {
@@ -450,17 +573,42 @@ async function onPicked(data, clip) {
       send({ type: "clip-done" });
     }
   }
-  const author = $("#author").value.trim();
-  chrome.storage.local.set({ author });
-  const c = { id: crypto.randomUUID(), ...data, comment: "", author, createdAt: Date.now(), resolved: false };
-  const all = await getAll();
-  all.push(c);
-  await setAll(all);
-  formId = c.id;
-  renderTarget($("#target"), c);
-  $("#form").hidden = false;
-  $("#text").value = "";
-  $("#text").focus();
+  const target = toTarget(data);
+  let id = to;
+  if (to) {
+    await addTarget(to, target, data.pageKey);
+  } else {
+    const author = $("#author").value.trim();
+    chrome.storage.local.set({ author });
+    const { pageKey, url, title } = data;
+    const c = { id: crypto.randomUUID(), pageKey, url, title, targets: [target], comment: "", author, createdAt: Date.now(), resolved: false };
+    const all = await getAll();
+    all.push(c);
+    await setAll(all);
+    id = formId = c.id;
+    notice("");
+    await renderForm();
+    $("#form").hidden = false;
+    $("#text").value = "";
+  }
+  if (add && isPicking()) {
+    // 続けて選ぶ。入力欄にはまだフォーカスを移さない(ページ上で続けて選べるように)
+    addTo = id;
+    const c = (await getAll()).find((x) => x.id === id);
+    if (c) $("#pick").textContent = `選択中：${c.targets.length} か所（Shift で追加、Esc で終了）`;
+  } else {
+    focusInput(id);
+  }
+}
+
+// 選択を終えたら、場所を足したコメントの入力欄へフォーカスを戻す(一覧の編集なら編集欄、新しいコメントなら入力欄)
+function focusInput(id) {
+  if (editing && (!id || editing.id === id)) {
+    editing.fresh = true; // 描き直したときにフォーカスする
+    refresh();
+  } else if (formId && !$("#form").hidden) {
+    $("#text").focus();
+  }
 }
 
 $("#text").oninput = () => {
@@ -478,6 +626,7 @@ $("#save").onclick = closeForm;
 $("#cancel").onclick = async () => {
   const id = formId;
   if ($("#text").value.trim() && !confirm("入力中のコメントを取り消しますか?")) return;
+  endPickingInto(id);
   clearTimeout(formTimer);
   formId = null;
   $("#form").hidden = true;
@@ -524,14 +673,29 @@ function aiMarkdown(list, { title, url, showDone }) {
     `- 件数：未解決 ${open} 件 / 全 ${list.length} 件${showDone ? "（解決済みも含めて載せています）" : "（未解決のみ載せています）"}`,
     "- 「場所」は CSS セレクタです。対象の文言とあわせて、コードの該当箇所を探してください。",
   ];
+  // 場所 1 つ分の行(見出しの対象部分と、iframe・場所・前後の文・画像)
+  const head = (t) => {
+    const isText = t.kind === "text";
+    const target = isText ? clip(t.quote, 200) : clip(t.text, 120);
+    return `${isText ? "文字" : `<${t.tag || "要素"}>`}${target ? `「${target}」` : ""}`;
+  };
+  const where = (t) => {
+    const rows = [];
+    if (t.framePath?.length) rows.push(`- iframe：\`${t.framePath.join("` → `")}\``);
+    if (t.selector) rows.push(`- 場所：\`${t.selector}\``);
+    if (t.kind === "text" && t.range) rows.push(`- 前後の文：…${clip(t.range.prefix, 40)}【${clip(t.quote, 200)}】${clip(t.range.suffix, 40)}…`);
+    if (t.kind !== "text" && t.image && !t.image.startsWith("data:")) rows.push(`- 画像：${t.image}`);
+    return rows;
+  };
+  if (items.some(({ c }) => c.targets.length > 1)) out.push("- 1 件に場所が複数あるときは A・B… と名前を付けています。コメント中の A・B はこの名前です。");
   for (const { c, no } of items) {
-    const isText = c.kind === "text";
-    const target = isText ? clip(c.quote, 200) : clip(c.text, 120);
-    out.push("", `## ${no}. ${isText ? "文字" : `<${c.tag || "要素"}>`}${target ? `「${target}」` : ""}${c.resolved ? "（解決済み）" : ""}`);
-    if (c.framePath?.length) out.push(`- iframe：\`${c.framePath.join("` → `")}\``);
-    if (c.selector) out.push(`- 場所：\`${c.selector}\``);
-    if (isText && c.range) out.push(`- 前後の文：…${clip(c.range.prefix, 40)}【${clip(c.quote, 200)}】${clip(c.range.suffix, 40)}…`);
-    if (!isText && c.image && !c.image.startsWith("data:")) out.push(`- 画像：${c.image}`);
+    const done = c.resolved ? "（解決済み）" : "";
+    if (c.targets.length > 1) {
+      out.push("", `## ${no}. ${c.targets.length}か所（${c.targets.map((_, i) => label(i)).join("・")}）${done}`);
+      c.targets.forEach((t, i) => out.push(`### ${label(i)}：${head(t)}`, ...where(t)));
+    } else {
+      out.push("", `## ${no}. ${head(c.targets[0])}${done}`, ...where(c.targets[0]));
+    }
     out.push(`- コメント：${lines(c.comment) || "(コメント未入力)"}`);
     if (c.resolved && c.resolution) out.push(`- どう直したか：${lines(c.resolution)}`);
     if (c.author) out.push(`- 記入者：${c.author}`);
@@ -581,21 +745,10 @@ $("#json").onclick = async () => {
   await currentTab();
   const list = await pageComments();
   const data = {
+    version: 2,
     title: (tab && tab.title) || (list[0] && list[0].title) || "",
     url: tab ? tab.url : pageKey,
-    items: list.map((c, i) => ({
-      no: i + 1,
-      selector: c.selector,
-      framePath: c.framePath || [],
-      tag: c.tag,
-      kind: c.kind || "element",
-      targetText: c.kind === "text" ? c.quote : c.text,
-      targetImage: c.image || "",
-      comment: c.comment,
-      resolution: c.resolved ? c.resolution || "" : "",
-      author: c.author,
-      resolved: !!c.resolved,
-    })),
+    items: list.map((c, i) => jsonItem(c, i + 1)),
   };
   let name = "review-comments";
   try {
@@ -652,10 +805,11 @@ async function captureFullPage(info, progress) {
 }
 
 // 対象に印(文字=黄色マーカー / 要素=赤枠)と番号のピンを描く
-function drawMarks(ctx, k, targets, numbers) {
+// targets は場所ごとの位置 { id, index, text, rects }。numbers は id → 番号、counts は id → 場所の数
+function drawMarks(ctx, k, targets, numbers, counts) {
   targets.forEach((t) => {
     const no = numbers.get(t.id);
-    if (!no || !t.rects.length) return;
+    if (!no || !t.rects?.length) return;
     t.rects.forEach((r) => {
       const [x, y, w, h] = [r.x * k, r.y * k, r.w * k, r.h * k];
       if (t.text) {
@@ -669,21 +823,60 @@ function drawMarks(ctx, k, targets, numbers) {
         ctx.strokeRect(x, y, w, h);
       }
     });
+    // 番号のピン。2 文字以上(「3B」など)は横長の角丸にする
+    const text = pinLabel(no, t.index || 0, counts?.get(t.id) || 1);
     const r0 = t.rects[0];
     const rad = 13;
-    const cx = Math.max(rad, r0.x * k), cy = Math.max(rad, r0.y * k);
+    ctx.font = "bold 13px system-ui, sans-serif";
+    const half = Math.max(0, (ctx.measureText?.(text)?.width || 0) / 2 + 6 - rad);
+    const cx = Math.max(rad + half, r0.x * k), cy = Math.max(rad, r0.y * k);
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    if (half) {
+      ctx.arc(cx - half, cy, rad, Math.PI / 2, Math.PI * 1.5);
+      ctx.arc(cx + half, cy, rad, Math.PI * 1.5, Math.PI / 2);
+      ctx.closePath();
+    } else {
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    }
     ctx.fillStyle = "#dc2626";
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#fff";
     ctx.stroke();
     ctx.fillStyle = "#fff";
-    ctx.font = "bold 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(no), cx, cy + 1);
+    ctx.fillText(text, cx, cy + 1);
+  });
+}
+
+// レポートの修正箇所。コメント 1 件につき 1 項目で、場所を名前付きで並べる(1 か所なら名前なし)。
+// y は見つかった場所のいちばん上、found はどれか 1 つでも撮影時に見えていたか
+function reportItems(targets, positions) {
+  return targets.map(({ c, no }) => {
+    const places = c.targets.map((t, i) => {
+      const rects = positions.filter((p) => p.id === c.id && (p.index || 0) === i).flatMap((p) => p.rects || []);
+      return { t, i, rects };
+    });
+    const seen = places.flatMap((p) => p.rects);
+    return {
+      y: seen.length ? Math.min(...seen.map((r) => r.y)) : null,
+      no,
+      found: seen.length > 0,
+      targets: places.map(({ t, i, rects }) => ({
+        label: c.targets.length > 1 ? label(i) : "",
+        kind: t.kind || "element",
+        target: t.kind === "text" ? (t.quote || "").replace(/\s+/g, " ") : t.text,
+        tag: t.tag,
+        targetImage: t.image || "",
+        found: rects.length > 0,
+      })),
+      comment: c.comment,
+      resolution: c.resolved ? c.resolution || "" : "",
+      author: c.author,
+      createdAt: c.createdAt,
+      resolved: !!c.resolved,
+    };
   });
 }
 
@@ -698,17 +891,16 @@ $("#pdf").onclick = async () => {
   const btn = $("#pdf");
   btn.disabled = true;
   let image = null;
-  let found = new Set();
-  let tops = new Map(); // 対象の上端(ページ座標)。レポートで修正箇所を対象の横に並べるのに使う
+  let positions = []; // 場所ごとの位置(ページ座標)。レポートで修正箇所を対象の横に並べるのに使う
   let vw = 0;
   try {
     const info = await ask({ type: "shot-begin" });
     if (!info) throw new Error("begin failed");
     const { cv, ctx, k } = await captureFullPage(info, (i, n) => (btn.textContent = `撮影中 ${i}/${n}`));
     const numbers = new Map(targets.map(({ c, no }) => [c.id, no]));
-    drawMarks(ctx, k, info.targets, numbers);
-    found = new Set(info.targets.filter((t) => t.rects.length).map((t) => t.id));
-    tops = new Map(info.targets.filter((t) => t.rects.length).map((t) => [t.id, Math.min(...t.rects.map((r) => r.y))]));
+    const counts = new Map(targets.map(({ c }) => [c.id, c.targets.length]));
+    positions = (info.targets || []).filter((t) => t?.id);
+    drawMarks(ctx, k, positions, numbers, counts);
     vw = info.vw;
     image = await toDataURL(await cv.convertToBlob({ type: "image/jpeg", quality: 0.85 }));
   } catch {
@@ -727,20 +919,7 @@ $("#pdf").onclick = async () => {
     createdAt: Date.now(),
     image,
     vw,
-    items: targets.map(({ c, no }) => ({
-      y: tops.has(c.id) ? tops.get(c.id) : null,
-      no,
-      found: found.has(c.id),
-      kind: c.kind || "element",
-      target: c.kind === "text" ? c.quote.replace(/\s+/g, " ") : c.text,
-      tag: c.tag,
-      targetImage: c.image || "",
-      comment: c.comment,
-      resolution: c.resolved ? c.resolution || "" : "",
-      author: c.author,
-      createdAt: c.createdAt,
-      resolved: !!c.resolved,
-    })),
+    items: reportItems(targets, positions),
   };
   chrome.tabs.create({ url: `report.html?id=${report.id}` });
 };
