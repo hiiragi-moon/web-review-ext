@@ -5,6 +5,7 @@ const { JSDOM } = require('jsdom');
 
 const content = fs.readFileSync('content.js', 'utf8');
 const helper = fs.existsSync('frames.js') ? fs.readFileSync('frames.js', 'utf8') : '';
+const model = fs.readFileSync('model.js', 'utf8');
 const wait = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
 function setup({ crossOrigin = false, initialPicking = false } = {}) {
@@ -67,6 +68,7 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
         onChanged: { addListener: f => changed.push(f) },
       },
     };
+    w.eval(model);
     if (helper) w.eval(helper);
     w.eval(content);
   });
@@ -148,7 +150,7 @@ test('PDF frame targets use parent page coordinates and hide overlays until capt
     s.changed.forEach(f => f({ comments: {} }));
     await wait();
     const targets = await s.request(2, { type: 'shot-frame-begin' });
-    assert.deepEqual(structuredClone(targets), [{ id: 'nested', text: false, rects: [{ x: 130, y: 105, w: 80, h: 25 }] }]);
+    assert.deepEqual(structuredClone(targets), [{ id: 'nested', index: 0, text: false, rects: [{ x: 130, y: 105, w: 80, h: 25 }] }]);
     const overlay = s.nested.document.querySelector('div');
     assert.equal(overlay.style.display, 'none');
     s.send(2, { type: 'shot-frame-end' });
@@ -205,7 +207,7 @@ test('full-page PDF retains iframe targets below the current top viewport', asyn
     s.changed.forEach(f => f({ comments: {} }));
     await wait();
     const targets = await s.request(2, { type: 'shot-frame-begin' });
-    assert.deepEqual(structuredClone(targets), [{ id: 'below-fold', text: false, rects: [{ x: 130, y: 945, w: 80, h: 25 }] }]);
+    assert.deepEqual(structuredClone(targets), [{ id: 'below-fold', index: 0, text: false, rects: [{ x: 130, y: 945, w: 80, h: 25 }] }]);
   } finally { s.close(); }
 });
 
@@ -331,5 +333,59 @@ test('Enter picks the highlighted element like a click, from the page or from th
     assert.equal(picked.length, 1);
     assert.equal(picked[0].frame, 2);
     assert.deepEqual(picked[0].data.framePath, ['#outer', '#inner']);
+  } finally { s.close(); }
+});
+
+const multi = () => [
+  { id: 'one', pageKey: 'https://claude.ai/artifact/example', targets: [{ kind: 'element', selector: '#same', framePath: [] }], createdAt: 1 },
+  { id: 'two', pageKey: 'https://claude.ai/artifact/example', createdAt: 2, targets: [
+    { kind: 'element', selector: '#same', framePath: [] },
+    { kind: 'element', selector: '#same', framePath: ['#outer', '#inner'] }] },
+];
+const pinsOf = w => [...w.document.querySelector('div').shadowRoot.querySelectorAll('.pin')].map(p => p.textContent);
+
+test('a comment with places in the top page and a nested frame gets lettered pins in each frame', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    assert.deepEqual(pinsOf(s.top), ['1', '2A']);
+    assert.deepEqual(pinsOf(s.child), []);
+    assert.deepEqual(pinsOf(s.nested), ['2B']);
+  } finally { s.close(); }
+});
+
+test('focus with an index scrolls only that place; without an index it scrolls to A', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    s.windows.forEach((_, i) => s.send(i, { type: 'focus', id: 'two', index: 1 }));
+    await wait();
+    assert.equal(s.nested.document.querySelector('button').dataset.scrolled, 'yes');
+    assert.equal(s.top.document.querySelector('#outer').dataset.scrolled, 'yes');
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, undefined);
+    s.windows.forEach(w => w.document.querySelectorAll('[data-scrolled]').forEach(e => delete e.dataset.scrolled));
+    s.windows.forEach((_, i) => s.send(i, { type: 'focus', id: 'two' }));
+    await wait();
+    assert.equal(s.top.document.querySelector('button').dataset.scrolled, 'yes');
+    assert.equal(s.nested.document.querySelector('button').dataset.scrolled, undefined);
+    assert.equal(s.top.document.querySelector('#outer').dataset.scrolled, undefined);
+  } finally { s.close(); }
+});
+
+test('PDF targets are reported per place with their index', async () => {
+  const s = setup();
+  try {
+    s.state.comments = multi();
+    s.changed.forEach(f => f({ comments: {} }));
+    await wait(100);
+    const top = await s.request(0, { type: 'shot-begin' });
+    s.send(0, { type: 'shot-end' });
+    assert.deepEqual(top.targets.filter(t => t.id).map(t => [t.id, t.index]), [['one', 0], ['two', 0]]);
+    const nested = await s.request(2, { type: 'shot-frame-begin' });
+    assert.deepEqual(structuredClone(nested).map(t => [t.id, t.index, t.rects.length]), [['two', 1, 1]]);
   } finally { s.close(); }
 });
