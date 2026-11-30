@@ -258,3 +258,83 @@ test('removing a place relabels the rest and the last place cannot be removed', 
     assert.equal(box.querySelectorAll('.remove').length, 0);
   } finally { s.close(); }
 });
+
+const key = 'https://claude.ai/artifact/example';
+const two = (extra = {}) => ({ id: 'm', pageKey: key, comment: '元の文', createdAt: 1, targets: [
+  { kind: 'element', selector: '#a', framePath: [], tag: 'div', text: 'A要素', image: '' },
+  { kind: 'element', selector: '#b', framePath: [], tag: 'div', text: 'B要素', image: '' }], ...extra });
+const item = (s) => s.w.document.querySelector('#list li.item');
+const clickEdit = (s) => [...item(s).querySelectorAll('.actions button')].find(b => /編集|解決コメント/.test(b.textContent)).onclick(new s.w.MouseEvent('click'));
+
+test('list items show lettered places and focus all or one place', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [two()];
+    await s.w.document.querySelector('#showDone').onchange?.();
+    await wait();
+    const li = item(s);
+    assert.deepEqual(chips(li), ['A', 'B']);
+    li.onclick();
+    let f = s.sent.filter(m => m.type === 'focus').pop();
+    assert.equal(f.id, 'm');
+    assert.equal('index' in f, false);
+    li.querySelectorAll('.chip')[1].onclick(new s.w.MouseEvent('click'));
+    f = s.sent.filter(m => m.type === 'focus').pop();
+    assert.equal(f.index, 1);
+  } finally { s.close(); }
+});
+
+test('cancelling a list edit restores both the text and the places', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [{ ...two(), targets: [two().targets[0]] }];
+    await wait();
+    await clickEdit(s);
+    await wait();
+    const edit = item(s).querySelector('.edit');
+    await edit.querySelector('.add-target').onclick();
+    pick(s, '#b', false);
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 2);
+    const ta = item(s).querySelector('.edit textarea');
+    ta.value = '書き換え'; ta.oninput();
+    await [...item(s).querySelectorAll('.edit button')].find(b => b.textContent === 'キャンセル').onclick();
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 1);
+    assert.equal(s.state.comments[0].comment, '元の文');
+  } finally { s.close(); }
+});
+
+test('Escape while picking from a list edit ends picking but keeps the edit open', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [two()];
+    await wait();
+    await clickEdit(s);
+    await wait();
+    await item(s).querySelector('.edit .add-target').onclick();
+    assert.equal(picking(s), true);
+    s.sent.length = 0;
+    const ta = item(s).querySelector('.edit textarea');
+    ta.dispatchEvent(new s.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait();
+    assert.ok(s.sent.some(m => m.type === 'stop-pick'));
+    assert.equal(picking(s), false);
+    assert.ok(item(s).querySelector('.edit'));
+  } finally { s.close(); }
+});
+
+test('resolved comments cannot add or remove places', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [two({ resolved: true })];
+    s.w.document.querySelector('#showDone').checked = true;
+    await wait();
+    await s.w.document.querySelector('#showDone').onchange?.();
+    await wait();
+    await clickEdit(s);
+    await wait();
+    assert.ok(item(s).querySelector('.edit'));
+    assert.equal(item(s).querySelectorAll('.add-target, .remove').length, 0);
+  } finally { s.close(); }
+});

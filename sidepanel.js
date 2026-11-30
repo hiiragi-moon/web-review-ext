@@ -211,7 +211,8 @@ $("#list").addEventListener("dragleave", (e) => {
 // 編集中の状態(一覧が描き直されても編集を続けられるよう保持する)
 // field: "comment"=コメント本文(未解決のみ) / "resolution"=解決コメント(解決済みのみ)
 // 入力は自動で保存する(「保存」を押し忘れても残る)。「キャンセル」/Esc は編集前に戻す
-let editing = null; // { id, field, draft, orig, fresh }
+// 本文の編集では場所も変えられる。origTargets は編集前の場所(キャンセルで戻す)
+let editing = null; // { id, field, draft, orig, origTargets?, fresh }
 let editTimer = 0;
 
 async function writeEdit() {
@@ -230,7 +231,7 @@ async function cancelEdit() {
   clearTimeout(editTimer);
   const e = editing;
   editing = null;
-  if (e) await update(e.id, { [e.field]: e.orig });
+  if (e) await update(e.id, { [e.field]: e.orig, ...(e.origTargets ? { targets: e.origTargets } : {}) });
   refresh();
 }
 
@@ -257,7 +258,7 @@ function editor(c, li) {
   };
   ta.onkeydown = (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEdit();
-    if (e.key === "Escape") cancelEdit();
+    if (e.key === "Escape" && !isPicking()) cancelEdit(); // 選択中の Esc は選択を終えるだけ
   };
   const row = document.createElement("div");
   row.className = "row";
@@ -270,6 +271,14 @@ function editor(c, li) {
   cancel.textContent = "キャンセル";
   cancel.onclick = cancelEdit;
   row.append(ok, cancel);
+  if (editing.origTargets) {
+    const add = document.createElement("button");
+    add.className = "add-target";
+    add.textContent = "＋ 場所を追加";
+    add.title = "このコメントに場所を足す(選択中に Shift を押しながら選んでも足せます)";
+    add.onclick = () => (isPicking() ? undefined : startPick(c.id));
+    row.append(add);
+  }
   box.append(ta, row);
   if (editing.fresh) { // 開いたときだけフォーカスする(描き直しのたびに奪わない)
     editing.fresh = false;
@@ -331,11 +340,15 @@ async function refresh() {
     meta.append(num, who);
 
     const quote = document.createElement("div");
-    renderTargets(quote, c);
 
     // 未解決は本文、解決済みは解決コメントだけを編集できる
     if (editing?.id === c.id && (editing.field === "resolution") !== !!c.resolved) editing = null;
     const isEditing = editing && editing.id === c.id;
+    // 本文の編集中は場所を外せる(項目のクリックは A へ、チップはその場所へ飛ぶ)
+    renderTargets(quote, c, {
+      removable: !!(isEditing && editing.origTargets),
+      onFocus: (index) => send({ type: "focus", id: c.id, index }),
+    });
     const body = isEditing && editing.field === "comment" ? editor(c, li) : document.createElement("div");
     if (!(isEditing && editing.field === "comment")) {
       body.className = "body" + (c.comment ? "" : " empty");
@@ -368,6 +381,7 @@ async function refresh() {
       const field = c.resolved ? "resolution" : "comment";
       const value = c[field] || "";
       editing = { id: c.id, field, draft: value, orig: value, fresh: true };
+      if (field === "comment") editing.origTargets = JSON.parse(JSON.stringify(c.targets));
       refresh();
     };
     const del = document.createElement("button");

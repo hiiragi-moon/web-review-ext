@@ -105,3 +105,4 @@ body.dock > #splitter:hover, body.dock > #splitter.on { background: #93c5fd; }
 body.dock #list li.item { flex: 0 0 280px; border-bottom: 0; border-right: 1px solid #f3f4f6; overflow-y: auto; }
 body.dock #list li.drop-line { flex: 0 0 3px; height: auto; margin: 8px -2px 8px -1px; }
 body.dock #form textarea { height: 64px; }
+.edit .add-target { margin-left: auto; padding: 2px 8px; font-size: 12px; }
