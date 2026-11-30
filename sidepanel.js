@@ -782,10 +782,11 @@ async function captureFullPage(info, progress) {
 }
 
 // 対象に印(文字=黄色マーカー / 要素=赤枠)と番号のピンを描く
-function drawMarks(ctx, k, targets, numbers) {
+// targets は場所ごとの位置 { id, index, text, rects }。numbers は id → 番号、counts は id → 場所の数
+function drawMarks(ctx, k, targets, numbers, counts) {
   targets.forEach((t) => {
     const no = numbers.get(t.id);
-    if (!no || !t.rects.length) return;
+    if (!no || !t.rects?.length) return;
     t.rects.forEach((r) => {
       const [x, y, w, h] = [r.x * k, r.y * k, r.w * k, r.h * k];
       if (t.text) {
@@ -799,21 +800,60 @@ function drawMarks(ctx, k, targets, numbers) {
         ctx.strokeRect(x, y, w, h);
       }
     });
+    // 番号のピン。2 文字以上(「3B」など)は横長の角丸にする
+    const text = pinLabel(no, t.index || 0, counts?.get(t.id) || 1);
     const r0 = t.rects[0];
     const rad = 13;
-    const cx = Math.max(rad, r0.x * k), cy = Math.max(rad, r0.y * k);
+    ctx.font = "bold 13px system-ui, sans-serif";
+    const half = Math.max(0, (ctx.measureText?.(text)?.width || 0) / 2 + 6 - rad);
+    const cx = Math.max(rad + half, r0.x * k), cy = Math.max(rad, r0.y * k);
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    if (half) {
+      ctx.arc(cx - half, cy, rad, Math.PI / 2, Math.PI * 1.5);
+      ctx.arc(cx + half, cy, rad, Math.PI * 1.5, Math.PI / 2);
+      ctx.closePath();
+    } else {
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    }
     ctx.fillStyle = "#dc2626";
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#fff";
     ctx.stroke();
     ctx.fillStyle = "#fff";
-    ctx.font = "bold 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(no), cx, cy + 1);
+    ctx.fillText(text, cx, cy + 1);
+  });
+}
+
+// レポートの修正箇所。コメント 1 件につき 1 項目で、場所を名前付きで並べる(1 か所なら名前なし)。
+// y は見つかった場所のいちばん上、found はどれか 1 つでも撮影時に見えていたか
+function reportItems(targets, positions) {
+  return targets.map(({ c, no }) => {
+    const places = c.targets.map((t, i) => {
+      const rects = positions.filter((p) => p.id === c.id && (p.index || 0) === i).flatMap((p) => p.rects || []);
+      return { t, i, rects };
+    });
+    const seen = places.flatMap((p) => p.rects);
+    return {
+      y: seen.length ? Math.min(...seen.map((r) => r.y)) : null,
+      no,
+      found: seen.length > 0,
+      targets: places.map(({ t, i, rects }) => ({
+        label: c.targets.length > 1 ? label(i) : "",
+        kind: t.kind || "element",
+        target: t.kind === "text" ? (t.quote || "").replace(/\s+/g, " ") : t.text,
+        tag: t.tag,
+        targetImage: t.image || "",
+        found: rects.length > 0,
+      })),
+      comment: c.comment,
+      resolution: c.resolved ? c.resolution || "" : "",
+      author: c.author,
+      createdAt: c.createdAt,
+      resolved: !!c.resolved,
+    };
   });
 }
 
@@ -828,17 +868,16 @@ $("#pdf").onclick = async () => {
   const btn = $("#pdf");
   btn.disabled = true;
   let image = null;
-  let found = new Set();
-  let tops = new Map(); // 対象の上端(ページ座標)。レポートで修正箇所を対象の横に並べるのに使う
+  let positions = []; // 場所ごとの位置(ページ座標)。レポートで修正箇所を対象の横に並べるのに使う
   let vw = 0;
   try {
     const info = await ask({ type: "shot-begin" });
     if (!info) throw new Error("begin failed");
     const { cv, ctx, k } = await captureFullPage(info, (i, n) => (btn.textContent = `撮影中 ${i}/${n}`));
     const numbers = new Map(targets.map(({ c, no }) => [c.id, no]));
-    drawMarks(ctx, k, info.targets, numbers);
-    found = new Set(info.targets.filter((t) => t.rects.length).map((t) => t.id));
-    tops = new Map(info.targets.filter((t) => t.rects.length).map((t) => [t.id, Math.min(...t.rects.map((r) => r.y))]));
+    const counts = new Map(targets.map(({ c }) => [c.id, c.targets.length]));
+    positions = (info.targets || []).filter((t) => t?.id);
+    drawMarks(ctx, k, positions, numbers, counts);
     vw = info.vw;
     image = await toDataURL(await cv.convertToBlob({ type: "image/jpeg", quality: 0.85 }));
   } catch {
@@ -857,20 +896,7 @@ $("#pdf").onclick = async () => {
     createdAt: Date.now(),
     image,
     vw,
-    items: targets.map(({ c, no }) => ({
-      y: tops.has(c.id) ? tops.get(c.id) : null,
-      no,
-      found: found.has(c.id),
-      kind: c.targets[0].kind || "element",
-      target: c.targets[0].kind === "text" ? c.targets[0].quote.replace(/\s+/g, " ") : c.targets[0].text,
-      tag: c.targets[0].tag,
-      targetImage: c.targets[0].image || "",
-      comment: c.comment,
-      resolution: c.resolved ? c.resolution || "" : "",
-      author: c.author,
-      createdAt: c.createdAt,
-      resolved: !!c.resolved,
-    })),
+    items: reportItems(targets, positions),
   };
   chrome.tabs.create({ url: `report.html?id=${report.id}` });
 };

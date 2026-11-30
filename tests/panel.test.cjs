@@ -384,3 +384,37 @@ test('JSON export has version 2 and targets', async () => {
     assert.deepEqual(data.items[0].targets.map(t => [t.label, t.selector, t.text]), [['A', 'form > button.primary', '送信'], ['B', 'p.lead', 'お問い合わせはこちら']]);
   } finally { s.close(); }
 });
+
+test('PDF report items carry per-place labels and found flags', async () => {
+  const s = panel();
+  try {
+    await wait();
+    const c = multiComment();
+    const items = s.w.reportItems([{ c, no: 1 }], [
+      { id: 'q', index: 0, text: false, rects: [{ x: 0, y: 300, w: 10, h: 10 }] },
+      { id: 'q', index: 1, rects: [] },
+    ]);
+    assert.equal(items[0].y, 300);
+    assert.equal(items[0].found, true);
+    assert.deepEqual(structuredClone(items[0].targets.map(t => [t.label, t.found, t.target])), [['A', true, '送信'], ['B', false, 'お問い合わせはこちら']]);
+    const one = s.w.reportItems([{ c: { ...c, targets: [c.targets[0]] }, no: 2 }], []);
+    assert.equal(one[0].targets[0].label, '');
+    assert.equal(one[0].found, false);
+    assert.equal(one[0].y, null);
+  } finally { s.close(); }
+});
+
+test('PDF marks use lettered pins for multi-place comments', async () => {
+  const s = panel();
+  try {
+    await wait();
+    const texts = [];
+    const ctx = new Proxy({}, { get: (o, k) => k === 'fillText' ? (t) => texts.push(t) : (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+    s.w.drawMarks(ctx, 1, [
+      { id: 'q', index: 0, rects: [{ x: 0, y: 0, w: 5, h: 5 }] },
+      { id: 'q', index: 1, rects: [{ x: 9, y: 9, w: 5, h: 5 }] },
+      { id: 'r', index: 0, rects: [{ x: 1, y: 1, w: 5, h: 5 }] },
+    ], new s.w.Map([['q', 1], ['r', 2]]), new s.w.Map([['q', 2], ['r', 1]]));
+    assert.deepEqual(texts, ['1A', '1B', '2']);
+  } finally { s.close(); }
+});

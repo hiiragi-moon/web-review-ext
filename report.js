@@ -7,17 +7,37 @@ const el = (tag, cls, text) => {
 };
 const fmt = (t) => new Date(t).toLocaleString("ja-JP");
 
-function target(it) {
+// 場所 1 つの表示(撮影画像、または対象の文字かタグ名)
+function target(t) {
   const box = el("div", "target");
-  if (it.targetImage) {
+  if (t.targetImage) {
     const img = el("img");
-    img.src = it.targetImage;
-    img.onerror = () => { box.textContent = `<${it.tag}>`; };
+    img.src = t.targetImage;
+    img.onerror = () => { box.textContent = `<${t.tag}>`; };
     box.appendChild(img);
   } else {
-    box.textContent = it.target ? `「${it.target}」` : `<${it.tag}>`;
+    box.textContent = t.target ? `「${t.target}」` : `<${t.tag}>`;
   }
   return box;
+}
+
+// 場所を並べる。2 か所以上なら先頭に名前(A, B…)
+function places(it) {
+  const box = el("div", "places");
+  it.targets.forEach((t) => {
+    const row = el("div", "place");
+    if (t.label) row.appendChild(el("span", "chip", t.label));
+    row.appendChild(target(t));
+    box.appendChild(row);
+  });
+  return box;
+}
+
+// 撮影時に見えなかった場所の注記。全部見えなければいままでの文言、一部なら名前を挙げる
+function missingNote(it) {
+  if (!it.found) return "※ 撮影時に画面に見えていなかったため、左の図に印はありません";
+  const names = it.targets.filter((t) => !t.found && t.label).map((t) => t.label);
+  return names.length ? `※ ${names.join("・")} は撮影時に画面に見えていなかったため、左の図に印はありません` : "";
 }
 
 // 内容の大きさに合わせて用紙サイズを決め、1ページに収める
@@ -72,8 +92,9 @@ function render(r) {
       el("span", "", `${it.author || "匿名"} ・ ${fmt(it.createdAt)}`),
       el("span", "status", it.resolved ? "解決済み" : "未解決")
     );
-    li.append(head, target(it));
-    if (!it.found) li.appendChild(el("div", "missing", "※ 撮影時に画面に見えていなかったため、左の図に印はありません"));
+    li.append(head, places(it));
+    const note = missingNote(it);
+    if (note) li.appendChild(el("div", "missing", note));
     li.appendChild(el("div", "comment", it.comment));
     if (it.resolution) li.appendChild(el("div", "resolution", it.resolution));
     ol.appendChild(li);
