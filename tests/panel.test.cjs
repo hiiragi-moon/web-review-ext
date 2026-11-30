@@ -418,3 +418,64 @@ test('PDF marks use lettered pins for multi-place comments', async () => {
     assert.deepEqual(texts, ['1A', '1B', '2']);
   } finally { s.close(); }
 });
+
+test('cancelling the form while collecting ends picking instead of dropping later picks', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true); await wait();
+    await s.w.document.querySelector('#cancel').onclick();
+    await wait();
+    assert.equal(s.state.comments.length, 0);
+    assert.equal(picking(s), false);
+    assert.ok(s.sent.some(m => m.type === 'stop-pick'));
+  } finally { s.close(); }
+});
+
+test('deleting the comment being collected from the list ends picking', async () => {
+  const s = panel();
+  try {
+    s.w.confirm = () => true;
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true); await wait();
+    await s.w.refresh(); // テストでは storage の変更通知が来ないので描き直す
+    const del = [...item(s).querySelectorAll('.actions button')].find(b => b.textContent === '削除');
+    await del.onclick(new s.w.MouseEvent('click'));
+    await wait();
+    assert.equal(picking(s), false);
+  } finally { s.close(); }
+});
+
+test('cancelling a list edit while picking into it ends picking so later picks are not kept', async () => {
+  const s = panel();
+  try {
+    s.state.comments = [{ ...two(), targets: [two().targets[0]] }];
+    await wait();
+    await clickEdit(s);
+    await wait();
+    await item(s).querySelector('.edit .add-target').onclick();
+    assert.equal(picking(s), true);
+    await [...item(s).querySelectorAll('.edit button')].find(b => b.textContent === 'キャンセル').onclick();
+    await wait();
+    assert.equal(picking(s), false);
+    pick(s, '#late', false); // 選択が終わっているので受け取らない
+    await wait();
+    assert.equal(s.state.comments[0].targets.length, 1);
+  } finally { s.close(); }
+});
+
+test('ending from the panel right after a Shift pick keeps the queued place in the same comment', async () => {
+  const s = panel();
+  try {
+    await wait();
+    await s.w.document.querySelector('#pick').onclick();
+    pick(s, '#a', true); await wait();
+    pick(s, '#b', true);
+    await s.w.document.querySelector('#pick').onclick(); // すぐにボタンで終える
+    await wait(); await wait();
+    assert.equal(s.state.comments.length, 1);
+    assert.deepEqual(structuredClone(s.state.comments[0].targets.map(t => t.selector)), ['#a', '#b']);
+  } finally { s.close(); }
+});

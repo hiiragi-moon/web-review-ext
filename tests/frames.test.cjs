@@ -450,3 +450,17 @@ test('adding text with Shift clears the selection so the next drag starts fresh'
     assert.equal(d.documentElement.style.cursor, 'crosshair');
   } finally { s.close(); }
 });
+
+test('Shift+mousedown while picking drops a leftover caret so the browser cannot extend it into text', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const d = s.top.document;
+    s.send(0, { type: 'start-pick' });
+    const r = d.createRange();
+    r.setStart(d.querySelector('button').firstChild, 2);
+    s.top.getSelection().addRange(r); // 前のクリックで残った見えないカーソル
+    d.dispatchEvent(new s.top.MouseEvent('mousedown', { button: 0, shiftKey: true }));
+    assert.equal(s.top.getSelection().rangeCount, 0);
+  } finally { s.close(); }
+});

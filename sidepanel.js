@@ -107,7 +107,7 @@ function renderTargets(box, c, { removable = false, onFocus = null } = {}) {
 async function addTarget(id, target, key) {
   const all = await getAll();
   const c = all.find((x) => x.id === id);
-  if (!c) return false;
+  if (!c) { notice("コメントが見つからないため、場所を追加できませんでした"); return false; }
   if (key && c.pageKey !== key) { notice("別のページの場所は追加できません"); return false; }
   if (c.targets.some((t) => sameTarget(t, target))) { notice("その場所はすでに入っています"); return false; }
   c.targets.push(target);
@@ -231,6 +231,7 @@ async function cancelEdit() {
   clearTimeout(editTimer);
   const e = editing;
   editing = null;
+  endPickingInto(e?.id); // キャンセルしたあとに選んだ場所が残らないようにする
   if (e) await update(e.id, { [e.field]: e.orig, ...(e.origTargets ? { targets: e.origTargets } : {}) });
   refresh();
 }
@@ -389,6 +390,7 @@ async function refresh() {
     del.onclick = async (e) => {
       e.stopPropagation();
       if (!confirm("このコメントを削除しますか?")) return;
+      endPickingInto(c.id);
       await setAll((await getAll()).filter((x) => x.id !== c.id));
     };
     actions.append(edit, done, del);
@@ -411,11 +413,17 @@ async function refresh() {
 let addTo = null;
 const isPicking = () => $("#pick").classList.contains("picking");
 
-// 選択を終える(集めた場所はそのまま残す)
+// 選択を終える(集めた場所はそのまま残す)。足す先(addTo)は、受け取り待ちの場所を処理し終えてから外す。
+// すぐに外すと、直前の Shift 選択がまだ処理中のとき、その場所が別のコメントになってしまう
 function endPicking() {
   resetPickButton();
-  addTo = null;
+  pickQueue = pickQueue.then(() => { addTo = null; });
   return send({ type: "stop-pick" });
+}
+
+// そのコメントに場所を足している最中なら選択を終える(取り消し・削除・編集のキャンセルのとき)
+function endPickingInto(id) {
+  if (id && addTo === id && isPicking()) endPicking();
 }
 
 $("#pick").onclick = async () => {
@@ -427,6 +435,7 @@ $("#addTarget").onclick = () => (formId && !isPicking() ? startPick(formId) : un
 
 // 選択を始める。to があれば、選んだ場所をそのコメントに足す
 async function startPick(to) {
+  await pickQueue; // 前の選択の後片付け(addTo を外す)を先に済ませる
   addTo = to;
   await currentTab();
   if (!tab || !/^https?:/.test(tab.url || "")) {
@@ -604,6 +613,7 @@ $("#save").onclick = closeForm;
 $("#cancel").onclick = async () => {
   const id = formId;
   if ($("#text").value.trim() && !confirm("入力中のコメントを取り消しますか?")) return;
+  endPickingInto(id);
   clearTimeout(formTimer);
   formId = null;
   $("#form").hidden = true;

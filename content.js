@@ -321,6 +321,12 @@
     }
   }
 
+  // Shift＋押し下げでは、前のクリックで残った見えないカーソルを消しておく。
+  // 残っているとブラウザがそこから選択範囲を広げ、要素のつもりが長い文字として選ばれてしまう
+  function onDown(e) {
+    if (e.shiftKey) getSelection()?.removeAllRanges();
+  }
+
   const stopEvents = ["mousedown", "pointerdown", "pointerup"];
   const blockEvents = ["click", "dblclick", "auxclick", "contextmenu", "dragstart"];
 
@@ -352,6 +358,7 @@
     document.addEventListener("mousemove", onMove, true);
     document.addEventListener("mouseout", onOut, true);
     document.addEventListener("mouseleave", clearHover);
+    document.addEventListener("mousedown", onDown, true);
     document.addEventListener("mouseup", onUp, true);
     document.addEventListener("keydown", onKey, true);
     stopEvents.forEach((t) => document.addEventListener(t, stop, true));
@@ -367,6 +374,7 @@
     document.removeEventListener("mousemove", onMove, true);
     document.removeEventListener("mouseout", onOut, true);
     document.removeEventListener("mouseleave", clearHover);
+    document.removeEventListener("mousedown", onDown, true);
     document.removeEventListener("mouseup", onUp, true);
     document.removeEventListener("keydown", onKey, true);
     stopEvents.forEach((t) => document.removeEventListener(t, stop, true));
