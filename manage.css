@@ -54,3 +54,11 @@ button.danger:hover { background: #fef2f2; }
   .page-head { flex-wrap: wrap; }
   .ops { width: 100%; justify-content: flex-start; }
 }
+/* 場所が 2 か所以上のときは、先頭に名前 A, B… を付けて並べる */
+.places { display: flex; flex-direction: column; gap: 4px; }
+.places .place { display: flex; align-items: flex-start; gap: 6px; }
+.places .place .target { flex: 1; min-width: 0; }
+.places .chip {
+  flex: 0 0 auto; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid #eab308; border-radius: 4px;
+  color: #854d0e; font: bold 11px/18px system-ui, sans-serif; text-align: center; box-sizing: border-box;
+}
