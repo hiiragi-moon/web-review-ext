@@ -12,6 +12,23 @@
   // この場所(コメントの targets の 1 つ)が、このフレームにあるか
   const owns = (t) => frameContext && JSON.stringify(t.framePath || []) === JSON.stringify(frameContext.framePath);
 
+  // ---- 拡張機能が更新・削除されたら止まる ----
+  // 開いたままのページには古いスクリプトが残り、chrome の機能を呼ぶと "Extension context invalidated" になる。
+  // 使えなくなったと気づいたら、出しているものを片付けて以後は何もしない(ページを再読み込みすると新しい版が動く)
+  const timers = [];
+  let retired = false;
+  function alive() {
+    if (retired) return false;
+    if (chrome.runtime?.id) return true;
+    retired = true;
+    timers.forEach((t) => clearInterval(t));
+    endShot();
+    stopPick();
+    closeDock();
+    host.remove();
+    return false;
+  }
+
   // ---- オーバーレイ(Shadow DOMでサイトのCSSと分離) ----
   const host = document.createElement("div");
   host.style.cssText =
@@ -210,12 +227,14 @@
 
   // add: Shift で選んだか(サイドパネルは選択を続けたまま、同じコメントに場所を足す)
   async function emitPicked(data, clip = null, add = false) {
+    if (!alive()) return;
     try {
       const c = await resolveFrameContext(clip);
       frameContext = c;
       const { pageKey, url, title, framePath } = c;
       chrome.runtime.sendMessage({ type: "picked", data: { ...data, pageKey, url, title, framePath }, clip: c.clip, add });
     } catch (e) {
+      if (!alive()) return;
       showOverlay();
       chrome.runtime.sendMessage({ type: "pick-error", error: e.message });
     }
@@ -329,7 +348,7 @@
     if (e.key === "Escape") {
       block(e);
       stopPick();
-      chrome.runtime.sendMessage({ type: "pick-cancelled" });
+      if (alive()) chrome.runtime.sendMessage({ type: "pick-cancelled" });
     }
   }
 
@@ -473,7 +492,7 @@
         bar.classList.remove("on");
         removeEventListener("mousemove", move, true);
         removeEventListener("mouseup", up, true);
-        chrome.storage.local.set({ dockHeight: dock.height });
+        if (alive()) chrome.storage.local.set({ dockHeight: dock.height });
       };
       addEventListener("mousemove", move, true);
       addEventListener("mouseup", up, true);
@@ -508,6 +527,7 @@
       frameContext = next;
       if (onlyIfMoved && unchanged) return;
     } catch { return; }
+    if (!alive()) return;
     chrome.storage.local.get([KEY, "drafts"], (r) => {
       const d = r.drafts?.[pageKey()];
       draft = d ? normalize(d) : null;
@@ -576,6 +596,7 @@
   }
 
   function renderPins() {
+    if (!alive()) return;
     checkUrl();
     pinsBox.innerHTML = "";
     marksBox.innerHTML = "";
@@ -607,7 +628,7 @@
   ["mouseover", "mouseout", "transitionend", "animationend"].forEach((t) =>
     addEventListener(t, schedule, true)
   );
-  setInterval(renderPins, 400); // SPA・ホバー表示などのDOM変化に追従(URLの変化も renderPins で確かめる)
+  timers.push(setInterval(renderPins, 400)); // SPA・ホバー表示などのDOM変化に追従(URLの変化も renderPins で確かめる)
   addEventListener("popstate", schedule);
   addEventListener("hashchange", schedule);
   window.navigation?.addEventListener?.("currententrychange", schedule);
@@ -710,7 +731,7 @@
     }
     scrollTo({ left: shot.scroll[0], top: shot.scroll[1], behavior: "instant" });
     shot = null;
-    chrome.runtime.sendMessage({ type: "end-frame-shot" }).catch(() => {});
+    if (alive()) chrome.runtime.sendMessage({ type: "end-frame-shot" }).catch(() => {});
     renderPins();
   }
 
@@ -781,7 +802,7 @@
   }
   registerFrame();
   load();
-  setInterval(() => load(true), 1500); // SPAで親URLやiframeの位置が変わったときも更新する
+  timers.push(setInterval(() => load(true), 1500)); // SPAで親URLやiframeの位置が変わったときも更新する
   connectPanel();
   // 戻る・進むでページが復元されたら(その間に接続が切れているので)つなぎ直す
   addEventListener("pageshow", (e) => {

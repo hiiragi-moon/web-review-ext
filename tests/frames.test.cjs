@@ -39,7 +39,7 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
       queueMicrotask(() => w.dispatchEvent(new w.MessageEvent('message', { data, source })));
     };
   });
-  const messages = [], listeners = [], changed = [], state = { comments: [] };
+  const messages = [], listeners = [], changed = [], intervals = [], state = { comments: [] };
   const rect = (x, y, width, height) => ({ x, y, left: x, top: y, right: x + width, bottom: y + height, width, height });
   for (const [el, r] of [[outer, rect(100, 60, 500, 400)], [inner, rect(20, 30, 200, 150)]]) {
     el.getBoundingClientRect = () => r;
@@ -49,7 +49,8 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
     Object.defineProperty(w, 'innerWidth', { value: [1000, 500, 200][i] });
     Object.defineProperty(w, 'innerHeight', { value: [800, 400, 150][i] });
     w.CSS = { escape: x => x };
-    w.setInterval = () => 0;
+    w.setInterval = f => { intervals.push({ frame: i, f, on: true }); return intervals.length; };
+    w.clearInterval = id => { if (intervals[id - 1]) intervals[id - 1].on = false; };
     w.scrollTo = () => {};
     w.HTMLElement.prototype.scrollIntoView = function() { this.dataset.scrolled = 'yes'; };
     const button = w.document.querySelector('button');
@@ -58,6 +59,7 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
     const handlers = []; listeners.push(handlers);
     w.chrome = {
       runtime: {
+        id: 'test',
         getURL: path => 'chrome-extension://test/' + path,
         onMessage: { addListener: f => handlers.push(f) },
         connect: () => ({ onMessage: { addListener: f => queueMicrotask(() => f({ type: 'panel-ok' })) }, onDisconnect: { addListener() {} } }),
@@ -74,7 +76,14 @@ function setup({ crossOrigin = false, initialPicking = false } = {}) {
   });
   const send = (i, m) => listeners[i].forEach(f => f(m, {}, () => {}));
   const request = (i, m) => new Promise(resolve => listeners[i].forEach(f => f(m, {}, resolve)));
-  return { top, child, nested, windows, bridgeMessages, messages, send, request, state, changed, close: () => { nestedDom?.window.close(); childDom?.window.close(); dom.window.close(); } };
+  // 拡張機能が更新・削除されたあと、ページに残った古いスクリプトから見た状態(chrome の機能を呼ぶと例外になる)
+  const invalidate = () => windows.forEach(w => {
+    const dead = () => { throw new Error('Extension context invalidated.'); };
+    w.chrome.runtime.id = undefined;
+    Object.assign(w.chrome.runtime, { sendMessage: dead, connect: dead, getURL: dead });
+    Object.assign(w.chrome.storage.local, { get: dead, set: dead });
+  });
+  return { top, child, nested, windows, bridgeMessages, messages, send, request, state, changed, intervals, invalidate, close: () => { nestedDom?.window.close(); childDom?.window.close(); dom.window.close(); } };
 }
 
 test('nested frame element is saved under the parent URL with its frame path and translated clip', async () => {
@@ -581,3 +590,51 @@ test('places being collected show as provisional pins numbered after the saved c
     assert.equal(top.targets.some(t => t.id === 'd'), false);
   } finally { s.close(); }
 });
+
+// 拡張機能の更新後、再読み込みしていないページに残った古いスクリプトは、エラーを出さずに片付いて止まる
+async function errorsDuring(f) {
+  const errors = [];
+  const on = e => errors.push(e.message);
+  const old = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', on);
+  try { await f(); await wait(150); } finally {
+    process.removeListener('unhandledRejection', on);
+    old.forEach(l => process.on('unhandledRejection', l));
+  }
+  return errors;
+}
+
+for (const [name, act] of [
+  ['the URL changes', s => { s.top.history.pushState({}, '', '/next'); s.intervals.filter(t => t.on).forEach(t => t.f()); }],
+  ['the page is restored by back/forward', s => s.top.dispatchEvent(Object.assign(new s.top.Event('pageshow'), { persisted: true }))],
+  ['the timers keep running', s => s.intervals.filter(t => t.on).forEach(t => t.f())],
+  ['Escape is pressed while picking', s => s.top.dispatchEvent(new s.top.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+  ['an element is clicked while picking', s => {
+    s.top.document.dispatchEvent(new s.top.MouseEvent('mousemove', { clientX: 15, clientY: 20 }));
+    s.top.document.dispatchEvent(new s.top.MouseEvent('mouseup', { button: 0 }));
+  }],
+]) {
+  test(`a script left behind by an extension update stops quietly when ${name}`, async () => {
+    const s = setup();
+    try {
+      await wait();
+      s.send(0, { type: 'dock-open' });
+      s.send(0, { type: 'start-pick' });
+      await wait();
+      const errors = await errorsDuring(async () => {
+        const thrown = [];
+        s.top.addEventListener('error', e => { thrown.push(e.message); e.preventDefault(); });
+        s.invalidate();
+        act(s);
+        await wait(150);
+        s.intervals.filter(t => t.on && t.frame === 0).forEach(t => t.f());
+        assert.deepEqual(thrown, []);
+      });
+      assert.deepEqual(errors, []);
+      assert.equal(s.top.document.querySelectorAll('div').length, 0); // ピンの層も下パネルも残らない
+      assert.equal(s.top.document.documentElement.style.cursor, '');  // 選択モードも終わる
+      assert.deepEqual(s.intervals.filter(t => t.frame === 0 && t.on), []);
+    } finally { s.close(); }
+  });
+}
