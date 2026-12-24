@@ -9,6 +9,7 @@ globalThis.UI = (() => {
     list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
     bottom: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 14h18",
     side: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16",
+    add: "M12 5v14M5 12h14",
     close: "M6 6l12 12M18 6 6 18",
     back: "M15 5l-7 7 7 7",
     chevron: "M9 5l7 7-7 7",

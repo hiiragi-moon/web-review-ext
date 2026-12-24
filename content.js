@@ -8,7 +8,9 @@
   let dockVisible = false;
   let frameShooting = false;
   const pageKey = () => frameContext?.pageKey;
-  const owns = (c) => frameContext && JSON.stringify(c.framePath || []) === JSON.stringify(frameContext.framePath);
+  const { normalize, byOrder, pinLabel } = ReviewModel;
+  // この場所(コメントの targets の 1 つ)が、このフレームにあるか
+  const owns = (t) => frameContext && JSON.stringify(t.framePath || []) === JSON.stringify(frameContext.framePath);
 
   // ---- オーバーレイ(Shadow DOMでサイトのCSSと分離) ----
   const host = document.createElement("div");
@@ -19,7 +21,8 @@
     <style>
       .hl{position:fixed;border:2px solid #2563eb;background:rgba(37,99,235,.15);pointer-events:none;display:none;box-sizing:border-box}
       .tag{position:fixed;background:#2563eb;color:#fff;font:11px/1.4 system-ui,sans-serif;padding:2px 6px;border-radius:3px;pointer-events:none;display:none;white-space:nowrap}
-      .pin{position:fixed;width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font:bold 12px/22px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4);transform:translate(-50%,-50%);pointer-events:none}
+      .pin{position:fixed;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:#dc2626;color:#fff;font:bold 12px/22px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4);transform:translate(-50%,-50%);pointer-events:none}
+      .pin.draft{background:#fff;color:#dc2626;box-shadow:0 0 0 2px #dc2626,0 1px 4px rgba(0,0,0,.4)}
       .flash{position:fixed;border:3px solid #f59e0b;background:rgba(245,158,11,.25);pointer-events:none;box-sizing:border-box}
       .mark{position:fixed;background:rgba(250,204,21,.35);border-bottom:2px solid #eab308;pointer-events:none;box-sizing:border-box}
     </style>
@@ -80,7 +83,7 @@
     return null;
   }
 
-  // 保存済みの文字コメントの位置を探す。文言が変わっていたら前後の文脈→最初の一致の順で探す
+  // 保存済みの文字の場所を探す。文言が変わっていたら前後の文脈→最初の一致の順で探す
   function locateText(c) {
     let root = null;
     try {
@@ -99,7 +102,7 @@
     return rangeFromOffsets(root, at, at + q.length);
   }
 
-  // コメントの対象(要素 or 文字範囲)を、表示判定用の要素と矩形リストで返す
+  // 場所 1 つ(要素 or 文字範囲)を、表示判定用の要素と矩形リストで返す
   function targetOf(c) {
     if (!owns(c)) return null;
     if (c.kind === "text" && c.range) {
@@ -137,7 +140,7 @@
       height: r.height + "px",
     });
     tag.textContent =
-      el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + "  クリック=要素 / ドラッグ=文字 / ↑↓=外側・内側の要素";
+      el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + "  クリック=要素 / ドラッグ=文字 / Shift=続けて選ぶ / ↑↓=外側・内側の要素";
     Object.assign(tag.style, {
       display: "block",
       left: r.left + "px",
@@ -205,12 +208,13 @@
     return { ...c, ...page };
   }
 
-  async function emitPicked(data, clip = null) {
+  // add: Shift で選んだか(サイドパネルは選択を続けたまま、同じコメントに場所を足す)
+  async function emitPicked(data, clip = null, add = false) {
     try {
       const c = await resolveFrameContext(clip);
       frameContext = c;
       const { pageKey, url, title, framePath } = c;
-      chrome.runtime.sendMessage({ type: "picked", data: { ...data, pageKey, url, title, framePath }, clip: c.clip });
+      chrome.runtime.sendMessage({ type: "picked", data: { ...data, pageKey, url, title, framePath }, clip: c.clip, add });
     } catch (e) {
       showOverlay();
       chrome.runtime.sendMessage({ type: "pick-error", error: e.message });
@@ -233,6 +237,16 @@
     return w >= 4 && h >= 4 ? { x, y, w, h, vw: innerWidth } : null;
   }
 
+  // 撮影の直前に、要素がいま見えている範囲を親ページの座標で返す(選んでから撮るまでにスクロールされてもずれないように)。
+  // 見つからない・見えていないなら null
+  async function currentClip(t) {
+    if (!t || t.kind === "text") return null;
+    let el = null;
+    try { el = document.querySelector(t.selector); } catch {}
+    const clip = el && isVisible(el) ? clipOf(el) : null;
+    return clip ? (await frames.context(clip)).clip : null;
+  }
+
   // 撮影のために隠したピンなどを戻す(サイドパネルから撮影済みの連絡が来ないときも時間で戻す)
   let overlayTimer = 0;
   function showOverlay() {
@@ -240,8 +254,11 @@
     if (!shot && !frameShooting) host.style.display = "";
   }
 
-  function pickElement(el) {
-    stopPick();
+  // add のときは選択を続ける(Shift で場所を足す)。青い枠は次にマウスを動かしたときにまた出す。
+  // それまでの Enter は何もしない(枠の見えない要素を選び直さない)
+  function pickElement(el, add = false) {
+    if (add) clearHover();
+    else stopPick();
     const image = imageOf(el);
     const data = {
       kind: "element",
@@ -252,14 +269,15 @@
     };
     // 画像以外の要素は見た目を撮って対象として表示する。写り込まないようピンなどを隠してから知らせる
     const clip = image ? null : clipOf(el);
-    if (!clip) return emitPicked(data);
+    if (!clip) return emitPicked(data, null, add);
     host.style.display = "none";
     overlayTimer = setTimeout(showOverlay, 3000);
-    setTimeout(() => emitPicked(data, clip), 80);
+    setTimeout(() => emitPicked(data, clip, add), 80);
   }
 
-  // 選択範囲を文字コメントの対象にする。前後の空白は除き、選べなければ false
-  function pickText(range) {
+  // 選択範囲を文字コメントの対象にする。前後の空白は除き、選べなければ false。
+  // add のときは選択を続ける
+  function pickText(range, add = false) {
     let root = range.commonAncestorContainer;
     if (root.nodeType !== 1) root = root.parentElement;
     if (!root || root === host) return false;
@@ -270,8 +288,9 @@
     while (e > s && /\s/.test(full[e - 1])) e--;
     if (s >= e) return false;
     const quote = full.slice(s, e);
-    stopPick();
-    // ページ上の選択は外す(残っていると、次に「選択」を押したときに同じ文字がまた対象になる)
+    if (!add) stopPick();
+    // ページ上の選択は外す(残っていると、次に「選択」を押したときに同じ文字がまた対象になる。
+    // Shift で続けるときは、次のドラッグが前の範囲を広げてしまう)
     getSelection()?.removeAllRanges();
     emitPicked({
       kind: "text",
@@ -280,7 +299,7 @@
       text: quote.replace(/\s+/g, " ").slice(0, 80),
       quote,
       range: { start: s, prefix: full.slice(Math.max(0, s - 20), s), suffix: full.slice(e, e + 20) },
-    });
+    }, null, add);
     return true;
   }
 
@@ -293,8 +312,8 @@
     stop(e);
     if (e.button !== 0) return;
     const range = selectedRange();
-    if (range && pickText(range)) return;
-    if (hoverEl) pickElement(hoverEl);
+    if (range && pickText(range, e.shiftKey)) return;
+    if (hoverEl) pickElement(hoverEl, e.shiftKey);
   }
 
   function onKey(e) {
@@ -304,7 +323,7 @@
     }
     if (e.key === "Enter" && !e.isComposing) {
       block(e);
-      if (hoverEl) pickElement(hoverEl);
+      if (hoverEl) pickElement(hoverEl, e.shiftKey);
       return;
     }
     if (e.key === "Escape") {
@@ -312,6 +331,12 @@
       stopPick();
       chrome.runtime.sendMessage({ type: "pick-cancelled" });
     }
+  }
+
+  // Shift＋押し下げでは、前のクリックで残った見えないカーソルを消しておく。
+  // 残っているとブラウザがそこから選択範囲を広げ、要素のつもりが長い文字として選ばれてしまう
+  function onDown(e) {
+    if (e.shiftKey) getSelection()?.removeAllRanges();
   }
 
   const stopEvents = ["mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend"];
@@ -345,6 +370,7 @@
     window.addEventListener("mousemove", onMove, true);
     window.addEventListener("mouseout", onOut, true);
     document.addEventListener("mouseleave", clearHover);
+    window.addEventListener("mousedown", onDown, true); // guardClicks より先に登録する(後だと止められて届かない)
     window.addEventListener("mouseup", onUp, true);
     window.addEventListener("keydown", onKey, true);
     guardClicks(true);
@@ -369,6 +395,7 @@
     window.removeEventListener("mousemove", onMove, true);
     window.removeEventListener("mouseout", onOut, true);
     document.removeEventListener("mouseleave", clearHover);
+    window.removeEventListener("mousedown", onDown, true);
     window.removeEventListener("mouseup", onUp, true);
     window.removeEventListener("keydown", onKey, true);
     guardTimer = setTimeout(() => guardClicks(false), 500);
@@ -376,6 +403,7 @@
 
   // ---- ピン表示(保存済みコメントの位置) ----
   let comments = [];
+  let draft = null; // このページの書きかけのコメント(保存すると一番下に入るので、ピンの番号は件数＋1)
 
   // ---- サイドパネルが開いているか(パネルとの接続が切れたら閉じたと判断) ----
   let panelOpen = false;
@@ -472,9 +500,6 @@
     if (picking && !panelOpen) stopPick();
     renderPins();
   }
-  // レビュー番号の並び(並べ替えた順 order → なければ作成順)。サイドパネルと同じ
-  const byOrder = (a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt);
-
   async function load(onlyIfMoved = false) {
     try {
       const next = await resolveFrameContext();
@@ -483,9 +508,12 @@
       frameContext = next;
       if (onlyIfMoved && unchanged) return;
     } catch { return; }
-    chrome.storage.local.get(KEY, (r) => {
+    chrome.storage.local.get([KEY, "drafts"], (r) => {
+      const d = r.drafts?.[pageKey()];
+      draft = d ? normalize(d) : null;
       comments = (r[KEY] || [])
         .filter((c) => c.pageKey === pageKey())
+        .map(normalize)
         .sort(byOrder);
       renderPins();
     });
@@ -542,6 +570,7 @@
     const k = location.origin + location.pathname;
     if (k === frameContext.pageKey) return;
     comments = [];
+    draft = null;
     frameContext = { ...frameContext, pageKey: k };
     load();
   }
@@ -551,8 +580,8 @@
     pinsBox.innerHTML = "";
     marksBox.innerHTML = "";
     if (!panelOpen && !dock && !dockVisible) return; // サイドパネルか下パネルを開いている間だけ印を出す
-    comments.forEach((c, i) => {
-      const t = targetOf(c);
+    [...comments, ...(draft ? [draft] : [])].forEach((c, i) => c.targets.forEach((place, j) => {
+      const t = targetOf(place);
       if (!t || !t.rects.length || !isVisible(t.el)) return;
       if (t.text) {
         if (!t.rects.some(inView)) return;
@@ -560,12 +589,12 @@
       }
       const r = t.rects[0];
       const p = document.createElement("div");
-      p.className = "pin";
-      p.textContent = i + 1;
+      p.className = c === draft ? "pin draft" : "pin";
+      p.textContent = pinLabel(i + 1, j, c.targets.length);
       p.style.left = Math.max(11, r.left) + "px";
       p.style.top = Math.max(11, r.top) + "px";
       pinsBox.appendChild(p);
-    });
+    }));
   }
 
   let raf = 0;
@@ -583,26 +612,37 @@
   addEventListener("hashchange", schedule);
   window.navigation?.addEventListener?.("currententrychange", schedule);
   chrome.storage.onChanged.addListener((ch) => {
-    if (ch[KEY]) load();
+    if (ch[KEY] || ch.drafts) load();
   });
 
+  async function storedComment(id) {
+    const r = await chrome.storage.local.get(KEY);
+    const c = (r?.[KEY] || []).find((x) => x.id === id && x.pageKey === pageKey());
+    return c ? normalize(c) : null;
+  }
+
   // ---- サイドパネルからの指示 ----
-  function flash(msg) {
-    const c = comments.find((x) => x.id === msg.id) || msg;
-    const path = c.framePath || [];
+  // index があればその場所だけ、無ければ A へスクロールして全部の場所を光らせる
+  async function flash(msg) {
+    // 保存の通知より先に届いたときは、保存されている内容から探す
+    const c = comments.find((x) => x.id === msg.id) || (await storedComment(msg.id));
+    if (!c) return;
+    const goal = c.targets[msg.index ?? 0];
+    const lit = msg.index == null ? c.targets : goal ? [goal] : [];
+    if (!goal) return;
+    const path = goal.framePath || [];
     const ownPath = frameContext?.framePath;
     if (ownPath && path.length > ownPath.length && ownPath.every((p, i) => p === path[i])) {
+      // 子フレームの中の場所は、その iframe までスクロールする(中は子フレームが受け持つ)
       try { document.querySelector(path[ownPath.length])?.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {}
-      return;
+    } else {
+      targetOf(goal)?.el.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-    const t0 = targetOf(c);
-    if (!t0) return;
-    t0.el.scrollIntoView({ block: "center", behavior: "smooth" });
     setTimeout(() => {
-      const t = targetOf(c);
-      if (!t) return;
+      const rects = lit.flatMap((p) => targetOf(p)?.rects || []);
+      if (!rects.length) return;
       flashBox.innerHTML = "";
-      t.rects.forEach((r) => flashBox.appendChild(box("flash", r)));
+      rects.forEach((r) => flashBox.appendChild(box("flash", r)));
       setTimeout(() => (flashBox.innerHTML = ""), 1500);
     }, 450);
   }
@@ -626,15 +666,18 @@
     }
     document.head.appendChild(scrollStyle);
     const docH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
-    const targets = comments.map((c) => {
-      const t = targetOf(c);
-      if (!t || !t.rects.length || !isVisible(t.el, false)) return { id: c.id, rects: [] };
+    // 場所ごとに 1 件。このフレームにない場所は返さない(子フレームが返す)
+    const targets = comments.flatMap((c) => c.targets.map((place, index) => {
+      if (!owns(place)) return null;
+      const t = targetOf(place);
+      if (!t || !t.rects.length || !isVisible(t.el, false)) return { id: c.id, index, rects: [] };
       return {
         id: c.id,
+        index,
         text: t.text,
         rects: t.rects.map((r) => ({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height })),
       };
-    });
+    })).filter(Boolean);
     const children = await chrome.runtime.sendMessage({ type: "collect-frame-targets" }).catch(() => []);
     return { docH, vw: innerWidth, vh: innerHeight, targets: targets.concat(children || []) };
   }
@@ -675,8 +718,8 @@
     frameShooting = true;
     host.style.display = "none";
     const targets = [];
-    for (const c of comments) {
-      const t = targetOf(c);
+    for (const c of comments) for (const [index, place] of c.targets.entries()) {
+      const t = targetOf(place);
       if (!t || !isVisible(t.el)) continue;
       const rects = [];
       for (const r of t.rects) {
@@ -687,7 +730,7 @@
         const ctx = await frames.context(local, true);
         if (ctx.clip) rects.push({ x: ctx.clip.x + ctx.scrollX, y: ctx.clip.y + ctx.scrollY, w: ctx.clip.w, h: ctx.clip.h });
       }
-      targets.push({ id: c.id, text: t.text, rects });
+      targets.push({ id: c.id, index, text: t.text, rects });
     }
     return targets;
   }
@@ -705,10 +748,14 @@
     if (msg.type === "focus") flash(msg);
     if (msg.type === "clip-done") showOverlay();
     if (msg.type === "pick-key" && picking) {
-      if (msg.key === "Enter") { if (hoverEl) pickElement(hoverEl); }
+      if (msg.key === "Enter") { if (hoverEl) pickElement(hoverEl, !!msg.shift); }
       else widen(msg.key === "ArrowUp");
     }
     if (msg.type === "ping") reply({ ok: true });
+    if (msg.type === "clip-of") {
+      currentClip(msg.target).then((clip) => reply({ clip }), () => reply({ clip: null }));
+      return true;
+    }
     if (msg.type === "panel-opened") connectPanel();
     if (msg.type === "dock-open") openDock();
     if (msg.type === "dock-close") closeDock();

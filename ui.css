@@ -65,6 +65,12 @@ input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 /* コメントの対象(選んだ文字・画像)。枠で囲まず、左の線だけで引用だとわかるようにする */
 .target-box { padding: 0 0 0 9px; border-left: 2px solid #d1d1d6; color: var(--secondary); font-size: 12px; word-break: break-all; }
 .target-box img { display: block; max-width: 100%; max-height: 120px; border-radius: 4px; object-fit: contain; }
+/* 対象の並び。2 か所以上のときは、先頭に場所の名前(ページ上のピンと同じ A, B…)が付く */
+.targets { display: flex; flex-direction: column; gap: 6px; }
+.place { display: flex; align-items: flex-start; gap: 6px; }
+.place .target-box { flex: 1; min-width: 0; max-height: 75px; /* 長い対象は省略せずスクロールで読む */ overflow-y: auto; }
+.place .target-box.has-image { max-height: none; }
+.chip { flex: none; min-width: 14px; height: 18px; padding: 0; border-radius: 4px; background: none; color: var(--pin); font-size: 12px; font-weight: 600; line-height: 18px; justify-content: flex-start; }
 .empty { color: var(--tertiary); }
 /* お知らせ。画面に重ねて出すので、ほかの部品の位置は動かない。下にあるボタンもそのまま押せる */
 #notice {

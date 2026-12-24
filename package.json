@@ -1,6 +1,6 @@
 {
   "name": "review-comment-ext",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Development tests for the PinReview Chrome extension",
   "type": "commonjs",
   "devDependencies": {
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs",
-    "check": "node --check ui.js && node --check io.js && node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js && node --check report.js"
+    "check": "node --check model.js && node --check ui.js && node --check io.js && node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js && node --check report.js"
   },
   "engines": {
     "node": ">=24"

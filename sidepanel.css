@@ -7,8 +7,9 @@ header { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 10px
 button.picking, button.picking:hover { background: #ff9f0a; color: #1c1c1e; }
 body:not(.dock) { --notice-bottom: 62px; } /* お知らせを、下の出力ボタンに重ねない */
 #form { padding: 4px 14px 14px; }
-#target { margin: 0 0 8px; max-height: 75px; /* 3行半(続きがあるとわかる高さ) */ overflow-y: auto; }
-#target.has-image { max-height: none; }
+.add-target { margin: 4px 0 8px -8px; font-size: 12px; } /* 文字の左端を 14px の線に揃える */
+button.icon.remove { width: 20px; height: 18px; }
+button.chip:hover { background: none; text-decoration: underline; }
 textarea { display: block; resize: vertical; }
 .row { display: flex; gap: 8px; margin-top: 8px; }
 #cancel, .edit .row button:not(.primary) { background: none; color: var(--blue-text); }
@@ -28,8 +29,7 @@ body:not(.dock) #list li.item.selected::after, body:not(.dock) #list li.item:has
 .when { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; }
 .quote, .body, .edit { margin-left: 26px; } /* 番号の左端に揃える */
-.quote { margin-top: 6px; margin-bottom: 6px; max-height: 81px; overflow-y: auto; /* 4行半。長い対象は省略せずスクロールで読む */ }
-.quote.has-image { max-height: none; overflow: visible; }
+.quote { margin-top: 6px; margin-bottom: 6px; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; /* 長いURLも折り返す */ font-size: 14px; }
 .edit { margin-top: 10px; }
 /* 右端のつまみ(iOS の並べ替えと同じ位置) */

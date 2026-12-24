@@ -1,30 +1,17 @@
 // JSON の書き出しと読み込み(サイドパネルと管理画面で共通)
 globalThis.IO = (() => {
   const KEY = "comments";
+  const { jsonItem, normalizeAll } = ReviewModel; // model.js
   const keyOf = (u) => {
     const x = new URL(u);
     return x.origin + x.pathname;
   };
 
   // 1ページ分。title/url をメタデータ、コメントを items に並べる
-  function pageJson({ title, url, list }) {
-    return {
-      title,
-      url,
-      items: list.map((c, i) => ({
-        no: i + 1,
-        selector: c.selector,
-        framePath: c.framePath || [],
-        tag: c.tag,
-        kind: c.kind || "element",
-        targetText: c.kind === "text" ? c.quote : c.text,
-        targetImage: c.image || "",
-        ...(c.range ? { range: c.range } : {}), // 文字コメントの位置。読み込んだときに同じ文字を探すために使う
-        comment: c.comment,
-        createdAt: c.createdAt,
-      })),
-    };
-  }
+  const pageBody = ({ title, url, list }) => ({ title, url, items: list.map((c, i) => jsonItem(c, i + 1)) });
+  const pageJson = (page) => ({ version: 2, ...pageBody(page) });
+  // 複数のページ(ページ一覧からの書き出し)
+  const pagesJson = (pages) => ({ version: 2, exportedAt: new Date().toISOString(), pages: pages.map(pageBody) });
 
   function fileName(key) {
     try {
@@ -45,26 +32,35 @@ globalThis.IO = (() => {
 
   // ほかの人のファイルをそのまま信用しない。使う項目だけを、決まった型にして取り出す
   const str = (v, max = 20000) => (typeof v === "string" ? v.slice(0, max) : "");
-  function toComment(it, page) {
+  function toPlace(it) {
     const selector = str(it?.selector);
     if (!selector) return null;
-    const isText = it.kind === "text" && !!str(it.targetText);
-    const image = str(it.targetImage, 20e6);
-    const text = str(it.targetText);
+    // 文字と画像の項目名は、v1.8.1 までは targetText / targetImage
+    const text = str(it.text ?? it.targetText);
+    const image = str(it.image ?? it.targetImage, 20e6);
+    const isText = it.kind === "text" && !!text;
     return {
-      id: crypto.randomUUID(),
-      ...page,
       kind: isText ? "text" : "element",
       selector,
       framePath: Array.isArray(it.framePath) ? it.framePath.filter((f) => typeof f === "string") : [],
       tag: str(it.tag, 50) || "要素",
       text: isText ? text.replace(/\s+/g, " ").slice(0, 80) : text,
-      image: /^(data:image\/|https?:\/\/)/i.test(image) ? image : "",
       ...(isText ? {
         quote: text,
         // 古い版の JSON には range がない。その場合は、要素の中で最初に一致する文字に付く
         range: { start: Number.isInteger(it.range?.start) ? it.range.start : 0, prefix: str(it.range?.prefix), suffix: str(it.range?.suffix) },
       } : {}),
+      image: /^(data:image\/|https?:\/\/)/i.test(image) ? image : "",
+    };
+  }
+  // 場所は targets に並ぶ。v1.8.1 までの JSON は、コメントの項目そのものが 1 つの場所を持つ
+  function toComment(it, page) {
+    const targets = (Array.isArray(it?.targets) ? it.targets : [it]).map(toPlace).filter(Boolean);
+    if (!targets.length) return null;
+    return {
+      id: crypto.randomUUID(),
+      ...page,
+      targets,
       comment: str(it.comment),
       createdAt: Number.isFinite(it.createdAt) ? it.createdAt : Date.now(),
     };
@@ -91,13 +87,14 @@ globalThis.IO = (() => {
     return out;
   }
 
-  const same = (c) => JSON.stringify([c.pageKey, c.kind || "element", c.selector, c.framePath || [], c.kind === "text" ? c.quote : "", c.kind === "text" ? c.range?.start || 0 : 0, c.comment || ""]);
+  const place = (t) => [t.kind || "element", t.selector, t.framePath || [], ...(t.kind === "text" ? [t.quote, t.range?.start || 0] : [])];
+  const same = (c) => JSON.stringify([c.pageKey, c.targets.map(place), c.comment || ""]);
   const rank = (c) => c.order ?? c.createdAt;
 
   // 今あるコメントは残したまま、各ページの最後に加える。同じ対象・同じ内容のものは加えない
   async function importText(text) {
     const incoming = parse(text);
-    const all = (await chrome.storage.local.get(KEY))[KEY] || [];
+    const all = normalizeAll((await chrome.storage.local.get(KEY))[KEY]).list;
     const seen = new Set(all.map(same));
     const last = new Map();
     for (const c of all) last.set(c.pageKey, Math.max(last.get(c.pageKey) ?? -1, rank(c)));
@@ -174,5 +171,5 @@ globalThis.IO = (() => {
     return [...out, ...errors].join("。\n");
   }
 
-  return { pageJson, fileName, download, importText, pickAndImport, acceptDrop, summary };
+  return { pageJson, pagesJson, fileName, download, importText, pickAndImport, acceptDrop, summary };
 })();

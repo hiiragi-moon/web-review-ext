@@ -37,8 +37,6 @@ h1 { font-size: 28px; line-height: 1.3; letter-spacing: -.01em; margin: 0; }
 .page.open .comments { display: block; }
 .comments li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--separator); }
 .c-body { flex: 1; min-width: 0; }
-.comments .target-box { max-height: 75px; overflow-y: auto; }
-.comments .target-box.has-image { max-height: none; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
 .when { font-size: 11px; color: var(--secondary); margin-top: 2px; }
 #empty { color: var(--secondary); text-align: center; padding: 40px 0; }

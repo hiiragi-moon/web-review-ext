@@ -8,8 +8,7 @@ const el = (tag, cls, text) => {
   return e;
 };
 const fmt = (t) => (t ? new Date(t).toLocaleString("ja-JP") : "");
-// レビュー番号の並び(サイドパネルと同じ)
-const byOrder = (a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt);
+const { normalizeAll, targetSummary, label, byOrder } = ReviewModel;
 
 const opened = new Set(); // 中身を開いているページ(描き直しても保つ)
 let all = [];
@@ -17,7 +16,7 @@ const selected = new Set(); // チェックしたページ(pageKey)
 let shown = [];             // いま一覧に出ているページ
 
 async function load() {
-  all = (await chrome.storage.local.get(KEY))[KEY] || [];
+  all = normalizeAll((await chrome.storage.local.get(KEY))[KEY]).list; // 古い形でも新しい形にそろえて扱う
   render();
   const bytes = await chrome.storage.local.getBytesInUse(null);
   summaryBytes = bytes;
@@ -54,24 +53,36 @@ function groups() {
 
 function matches(g, q) {
   if (!q) return true;
-  const hay = [g.title, g.key, ...g.list.map((c) => `${c.comment || ""} ${c.text || ""} ${c.quote || ""}`)]
+  const hay = [g.title, g.key, ...g.list.map((c) => `${c.comment || ""} ${c.targets.map((t) => `${t.text || ""} ${t.quote || ""}`).join(" ")}`)]
     .join("\n").toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
-function targetBox(c) {
+// 場所 1 つの表示
+function targetBox(t) {
   const box = el("div", "target-box");
-  if (c.image) {
+  if (t.image) {
     box.classList.add("has-image");
     const img = el("img");
-    img.src = c.image;
-    img.alt = c.text || "";
-    img.onerror = () => { box.classList.remove("has-image"); box.textContent = `<${c.tag}>`; };
+    img.src = t.image;
+    img.alt = t.text || "";
+    img.onerror = () => { box.classList.remove("has-image"); box.textContent = `<${t.tag}>`; };
     box.appendChild(img);
   } else {
-    const shown = c.kind === "text" ? (c.quote || "").replace(/\s+/g, " ") : c.text;
-    box.textContent = shown || `<${c.tag}>`;
+    box.textContent = targetSummary(t);
   }
+  return box;
+}
+
+// コメントの場所を並べる。2 か所以上なら先頭に名前(A, B…)のチップ(サイドパネルと同じ規則)
+function placesBox(c) {
+  const box = el("div", "targets");
+  c.targets.forEach((t, i) => {
+    const row = el("div", "place");
+    if (c.targets.length > 1) row.appendChild(el("span", "chip", label(i)));
+    row.appendChild(targetBox(t));
+    box.appendChild(row);
+  });
   return box;
 }
 
@@ -130,7 +141,7 @@ function render() {
     g.list.forEach((c, i) => {
       const item = el("li");
       const body = el("div", "c-body");
-      body.append(targetBox(c), el("div", "text" + (c.comment ? "" : " empty"), c.comment || "(コメント未入力)"));
+      body.append(placesBox(c), el("div", "text" + (c.comment ? "" : " empty"), c.comment || "(コメント未入力)"));
       body.append(el("div", "when", fmt(c.createdAt)));
       item.append(el("span", "num", i + 1), body);
       cl.appendChild(item);
@@ -190,7 +201,7 @@ function downloadPages(prefix, pages) {
   if (!pages.length) return alert("出力するコメントがありません");
   const d = new Date();
   const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  IO.download(`${prefix}-${ymd}`, { exportedAt: d.toISOString(), pages: pages.map(IO.pageJson) });
+  IO.download(`${prefix}-${ymd}`, IO.pagesJson(pages));
 }
 const onImported = (result) => UI.notice($("#notice"), IO.summary(result));
 $("#importJson").onclick = () => IO.pickAndImport(onImported);
