@@ -55,17 +55,15 @@
   // 対象の表示(文字なら選んだ文字、要素なら要素内の文字かタグ名)
   function targetSummary(t) {
     const shown = t.kind === "text" ? (t.quote || "").replace(/\s+/g, " ") : t.text;
-    return shown ? `「${shown}」` : `<${t.tag}>`;
+    return shown || `<${t.tag}>`;
   }
 
-  // JSON 出力の 1 件(サイドパネルと管理画面で共通)
+  // JSON 出力の 1 件。読み込みは io.js の toComment
   function jsonItem(c, no) {
     return {
       no,
       comment: c.comment,
-      resolution: c.resolved ? c.resolution || "" : "",
-      author: c.author,
-      resolved: !!c.resolved,
+      createdAt: c.createdAt,
       targets: normalize(c).targets.map((t, i) => ({
         label: label(i),
         kind: t.kind || "element",
@@ -74,6 +72,7 @@
         tag: t.tag,
         text: t.kind === "text" ? t.quote : t.text,
         image: t.image || "",
+        ...(t.range ? { range: t.range } : {}), // 文字の位置。読み込んだときに同じ文字を探すために使う
       })),
     };
   }

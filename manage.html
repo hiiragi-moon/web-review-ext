@@ -4,25 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>レビューコメント管理</title>
+  <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="manage.css">
+  <link rel="icon" href="icons/icon32.png">
 </head>
 <body>
-  <button id="back" hidden>← 元のページに戻る</button>
+  <button id="back" class="plain" data-icon="back" hidden>元のページに戻る</button>
   <header>
     <h1>レビューコメント管理</h1>
     <div class="summary" id="summary"></div>
   </header>
 
   <div class="toolbar">
-    <input id="q" type="search" placeholder="ページのタイトル・URL・コメントで絞り込み">
-    <label><input type="checkbox" id="openOnly"> 未解決があるページだけ</label>
+    <input id="q" type="search" placeholder="ページのタイトル・URL・コメントで絞り込み" aria-label="絞り込み">
+    <button id="importJson" title="ほかの人が書き出したJSONのコメントを加える">JSON入力</button>
     <button id="exportAll">すべてJSON出力</button>
+  </div>
+
+  <div id="notice" role="status"></div>
+
+  <div id="selection">
+    <label class="select-all"><input type="checkbox" id="selectAll"> すべて選択</label>
+    <span class="right"><span id="count"></span></span>
   </div>
 
   <ul id="pages"></ul>
   <p id="empty" hidden>コメントしたページはまだありません。</p>
 
   <script src="model.js"></script>
+  <script src="ui.js"></script>
+  <script src="io.js"></script>
   <script src="manage.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Staging Review Comments",
-  "version": "1.5.0",
+  "name": "PinReview",
+  "version": "1.9.1",
   "description": "ステージングサイト上の要素を選んでコメントできるレビュー用拡張",
   "icons": {
     "16": "icons/icon16.png",
@@ -56,7 +56,7 @@
         "default": "Alt+C",
         "mac": "Alt+C"
       },
-      "description": "要素・文字を選んでコメント"
+      "description": "要素・文字を選択"
     }
   },
   "web_accessible_resources": [

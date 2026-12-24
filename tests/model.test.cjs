@@ -38,16 +38,15 @@ test('sameTarget compares place identity, not image or text', () => {
 });
 
 test('targetSummary matches the existing target text rules', () => {
-  assert.equal(M.targetSummary({ kind: 'text', quote: 'a\n  b' }), '「a b」');
-  assert.equal(M.targetSummary({ kind: 'element', tag: 'p', text: '本文' }), '「本文」');
+  assert.equal(M.targetSummary({ kind: 'text', quote: 'a\n  b' }), 'a b');
+  assert.equal(M.targetSummary({ kind: 'element', tag: 'p', text: '本文' }), '本文');
   assert.equal(M.targetSummary({ kind: 'element', tag: 'img', text: '' }), '<img>');
 });
 
-test('jsonItem uses targets with labels even for a single place', () => {
-  const c = M.normalize({ id: 'a', kind: 'text', selector: 'h1', tag: 'h1', text: 'ユ', quote: 'ユーザ一覧', range: { start: 0 }, comment: 'c', author: '山田', resolved: true, resolution: 'r' });
-  assert.deepEqual(M.jsonItem(c, 2), { no: 2, comment: 'c', resolution: 'r', author: '山田', resolved: true,
-    targets: [{ label: 'A', kind: 'text', selector: 'h1', framePath: [], tag: 'h1', text: 'ユーザ一覧', image: '' }] });
-  assert.equal(M.jsonItem({ ...c, resolved: false }, 1).resolution, '');
+test('jsonItem uses targets with labels even for a single place, and keeps the text position', () => {
+  const c = M.normalize({ id: 'a', kind: 'text', selector: 'h1', tag: 'h1', text: 'ユ', quote: 'ユーザ一覧', range: { start: 0 }, comment: 'c', createdAt: 5, author: '山田', resolved: true });
+  assert.deepEqual(M.jsonItem(c, 2), { no: 2, comment: 'c', createdAt: 5,
+    targets: [{ label: 'A', kind: 'text', selector: 'h1', framePath: [], tag: 'h1', text: 'ユーザ一覧', image: '', range: { start: 0 } }] });
 });
 
 test('byOrder sorts by order then createdAt', () => {
