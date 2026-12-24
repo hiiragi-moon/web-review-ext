@@ -6,7 +6,7 @@
 
 現在の版：**v1.9.2**
 
-リポジトリ: https://github.com/hiiragi-moon/web-review-ext
+リポジトリ: https://github.com/hiiragi-moon/pinreview
 
 前半（1〜8）はレビューをする人向けの使い方、後半は開発・メンテナンス用のメモです。
 版ごとの変更点は [`CHANGELOG.md`](CHANGELOG.md)（リリースノート）を見てください。
@@ -16,7 +16,7 @@
 ## 1. 導入する（最初の1回だけ）
 
 1. この拡張機能のフォルダを手元に用意する。
-   - `git clone https://github.com/hiiragi-moon/web-review-ext.git`
+   - `git clone https://github.com/hiiragi-moon/pinreview.git`
    - または GitHub の「Code」→「Download ZIP」でダウンロードして展開する。
 2. Chrome で `chrome://extensions` を開く。
 3. 右上の「デベロッパーモード」をオンにする。
