@@ -381,7 +381,7 @@ async function refresh() {
     const li = document.createElement("li");
     li.className = "item" + (selected.has(c.id) ? " selected" : "");
     li.dataset.id = c.id;
-    li.draggable = true;
+    li.draggable = true; // 項目のどこを持っても並べ替えられる
     li.ondragstart = (e) => {
       dragId = c.id;
       e.dataTransfer.setData("text/plain", c.id);
@@ -390,11 +390,6 @@ async function refresh() {
     };
     li.ondragend = endDrag;
 
-    // つまみ(ここを持ってドラッグ。CSS で右端に置く)
-    const grip = document.createElement("div");
-    grip.className = "grip";
-    grip.title = "ドラッグで並べ替え";
-    grip.textContent = "⋮⋮";
     const content = document.createElement("div");
     content.className = "content";
 
@@ -414,6 +409,7 @@ async function refresh() {
     const num = document.createElement("span");
     num.className = "num";
     num.textContent = i + 1;
+    num.title = "項目をドラッグすると並べ替えられます";
     const when = document.createElement("span");
     when.className = "when";
     when.textContent = new Date(c.createdAt).toLocaleString("ja-JP");
@@ -447,7 +443,7 @@ async function refresh() {
     meta.append(check, num, when, actions);
 
     content.append(meta, quote, body);
-    li.append(grip, content);
+    li.append(content);
     li.onclick = () => send({ type: "focus", id: c.id });
     ul.appendChild(li);
   });
