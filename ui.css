@@ -55,6 +55,9 @@ input[type="checkbox"]:checked {
 input[type="checkbox"]:indeterminate {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
 }
+/* 一覧のチェックは、見た目より広く(約 40px 四方)押せるようにする。少し外しただけで、行のクリック(ページの移動・開閉)にならないように */
+.check { position: relative; }
+.check::after { content: ""; position: absolute; inset: -12px -5px -12px -14px; }
 input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 
 .select-all { display: flex; align-items: center; gap: 8px; cursor: pointer; }

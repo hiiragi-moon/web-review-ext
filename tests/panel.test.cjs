@@ -846,3 +846,74 @@ test('an unsaved comment written before the place format changed can still be fi
     assert.equal('selector' in s.state.comments[0], false);
   } finally { s.close(); }
 });
+
+// マウスで押して離すまでを再現する。focus の移動も起こす
+async function press(s, target, up = target) {
+  const fire = (el, type) => el.dispatchEvent(new s.w.MouseEvent(type, { bubbles: true, cancelable: true }));
+  if (fire(target, 'mousedown')) s.w.document.activeElement?.blur();
+  await wait();
+  fire(up, 'mouseup');
+  fire(target === up ? target : s.w.document.body, 'click');
+  await wait(); await wait();
+}
+const withNotice = (s) => { // 保存のたびに変更の通知を届ける(実際の Chrome と同じ)
+  const set = s.w.chrome.storage.local.set;
+  s.w.chrome.storage.local.set = async (p) => { await set(p); if (p.comments) s.w.refreshSoon(); };
+};
+const typeEdit = (s, text) => { const ta = s.w.document.querySelector('.edit textarea'); ta.value = text; ta.oninput(); };
+
+test('pressing anywhere outside the edit box saves the text and ends editing', async () => {
+  for (const sel of ['#filter', '#list li.item .when', '#export .label']) {
+    const s = panel();
+    try {
+      withNotice(s);
+      s.state.comments = [two()];
+      await wait();
+      await clickEdit(s); await wait();
+      typeEdit(s, '書き直した');
+      await press(s, s.w.document.querySelector(sel));
+      assert.equal(s.w.document.querySelector('.edit'), null, sel);
+      assert.equal(s.state.comments[0].comment, '書き直した');
+    } finally { s.close(); }
+  }
+});
+
+test('the button pressed to leave an edit still works, even right after typing', async () => {
+  const s = panel();
+  try {
+    withNotice(s);
+    s.state.comments = [two(), { ...two(), id: 'n', comment: '次', createdAt: 2 }];
+    await wait();
+    await clickEdit(s); await wait();
+    typeEdit(s, '書き直した');
+    await press(s, s.w.document.querySelectorAll('#list .icon-edit')[1]);
+    const boxes = s.w.document.querySelectorAll('.edit');
+    assert.equal(boxes.length, 1);
+    assert.equal(boxes[0].closest('li').dataset.id, 'n');
+    assert.equal(s.w.document.activeElement, boxes[0].querySelector('textarea'));
+    assert.deepEqual([...s.state.comments].map(c => c.comment), ['書き直した', '次']);
+  } finally { s.close(); }
+});
+
+test('places, buttons and text selection of the comment being edited do not end the edit', async () => {
+  const s = panel();
+  try {
+    withNotice(s);
+    s.state.comments = [two()];
+    await wait();
+    await clickEdit(s); await wait();
+    const open = () => !!s.w.document.querySelector('.edit');
+    await press(s, item(s).querySelector('.chip'));
+    assert.equal(open(), true);
+    await press(s, item(s).querySelector('.edit textarea'), s.w.document.querySelector('#filter')); // 文字をドラッグして外で離す
+    assert.equal(open(), true);
+    await press(s, item(s).querySelector('.remove'));
+    assert.equal(open(), true);
+    assert.equal(s.state.comments[0].targets.length, 1);
+    await press(s, item(s).querySelector('.edit .add-target'));
+    await press(s, s.w.document.querySelector('#pick')); // 場所を選ぶのをやめるだけ
+    assert.deepEqual([picking(s), open()], [false, true]);
+    await press(s, [...item(s).querySelectorAll('.edit button')].find(b => b.textContent === 'キャンセル'));
+    assert.deepEqual([open(), s.state.comments[0].targets.length], [false, 2]);
+  } finally { s.close(); }
+});

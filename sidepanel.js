@@ -15,7 +15,7 @@ if (DOCK) {
   document.body.classList.add("dock");
   $("#list").before($("#filter")); // 「すべて選択」を一覧の上に置き、各コメントのチェックと縦に揃える
 }
-let dockTab = null; // 「横に戻す」でクリック直後に同期でサイドパネルを開くため、先に取っておく
+let dockTab = null; // 「横に表示」でクリック直後に同期でサイドパネルを開くため、先に取っておく
 if (DOCK) chrome.tabs.getCurrent().then((t) => (dockTab = t));
 
 async function currentTab() {
@@ -205,22 +205,47 @@ document.addEventListener("dragleave", (e) => {
 // 編集中の状態(一覧が描き直されても編集を続けられるよう保持する)
 // 入力は自動で保存する(「保存」を押し忘れても残る)。「キャンセル」/Esc は編集前に戻す
 // 場所も変えられる。origTargets は編集前の場所(キャンセルで戻す)
-let editing = null; // { id, draft, orig, origTargets, fresh }
+let editing = null; // { id, draft, saved, orig, origTargets, fresh }
 let editTimer = 0;
 
-async function writeEdit() {
+async function writeEdit(e = editing) {
   clearTimeout(editTimer);
-  if (!editing) return;
-  await update(editing.id, { comment: editing.draft.trim(), updatedAt: Date.now() });
+  if (!e) return;
+  const comment = e.draft.trim();
+  if (comment === e.saved) return;
+  e.saved = comment;
+  await update(e.id, { comment, updatedAt: Date.now() });
 }
 
+// 保存して編集を終える。待っている間に別のコメントの編集が始まることがあるので、先に editing を空ける
 async function saveEdit() {
-  endPickingInto(editing?.id);
-  await pickQueue; // 受け取り途中の場所も入れてから閉じる
-  await writeEdit();
+  const e = editing;
   editing = null;
-  refresh();
+  if (!e) return;
+  endPickingInto(e.id);
+  await pickQueue; // 受け取り途中の場所も入れてから閉じる
+  await writeEdit(e);
+  if (!editing) refresh(); // 別の編集が始まっていれば、そちらが描き直す
 }
+
+// 編集欄の外を押したら、保存して編集を終える。
+// 編集中のコメントの場所(A・B と ×)と、その編集に足す場所を選んでいる間の選択ボタンは、編集の続きとして扱う
+const inEdit = (el) => !!el?.closest?.(".edit, .remove, .chip")?.closest("li.item")?.querySelector(".edit") ||
+  (!!el?.closest?.("#pick") && isPicking() && addTo === editing?.id);
+let pressedOn = null;  // 押し始めた部品。入力欄の文字をドラッグで選んで外で離したときは、編集を終えない
+let pressing = false;  // 押している間は描き直さない(押した部品が消えて、クリックが効かなくなるため)
+document.addEventListener("mousedown", (e) => { pressedOn = e.target; pressing = true; }, true);
+const release = () => setTimeout(() => { // クリックの処理が済んでから
+  pressing = false;
+  if (deferred) refreshSoon();
+}, 0);
+document.addEventListener("mouseup", release, true);
+document.addEventListener("dragend", release, true);
+document.addEventListener("click", (e) => {
+  const from = pressedOn;
+  pressedOn = null;
+  if (editing && !inEdit(e.target) && !inEdit(from)) saveEdit();
+}, true);
 
 async function cancelEdit() {
   clearTimeout(editTimer);
@@ -249,7 +274,7 @@ function editor(c, li) {
   };
   ta.onblur = () => {
     writeEdit();
-    if (deferred) refresh();
+    if (deferred) refreshSoon();
   };
   ta.onkeydown = (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEdit();
@@ -274,8 +299,12 @@ function editor(c, li) {
   add.onclick = () => (isPicking() ? undefined : startPick(c.id));
   box.append(add, ta, row);
   if (editing.fresh) { // 開いたときだけフォーカスする(描き直しのたびに奪わない)
-    editing.fresh = false;
-    setTimeout(() => ta.focus(), 0);
+    const e = editing;
+    setTimeout(() => {
+      if (!ta.isConnected) return; // 続けて描き直されたら、新しい入力欄のほうでフォーカスする
+      e.fresh = false;
+      ta.focus();
+    }, 0);
   }
   return box;
 }
@@ -328,10 +357,10 @@ async function removeComments(ids) {
   await setAll((await getAll()).filter((c) => !gone.has(c.id)));
 }
 
-// 入力中に一覧を描き直すと入力欄が作り直されるので、入力欄から離れるまで待つ
+// 入力中に一覧を描き直すと入力欄が作り直されるので、入力欄から離れるまで待つ(押している間も同じ)
 let deferred = false;
 function refreshSoon() {
-  if (document.activeElement?.closest?.("#list .edit")) {
+  if (pressing || document.activeElement?.closest?.("#list .edit")) {
     deferred = true;
     return;
   }
@@ -407,7 +436,7 @@ async function refresh() {
     actions.className = "actions";
     const edit = iconButton("edit", "編集", async () => {
       const value = c.comment || "";
-      editing = { id: c.id, draft: value, orig: value, origTargets: c.targets, fresh: true };
+      editing = { id: c.id, draft: value, saved: value, orig: value, origTargets: c.targets, fresh: true };
       refresh();
     });
     const del = iconButton("trash", "削除", async () => {
