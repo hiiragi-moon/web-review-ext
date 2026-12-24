@@ -1,0 +1,82 @@
+/* サイドパネルと管理画面で共通の見た目(iOS / macOS のシステム UI に合わせる) */
+:root {
+  --bg: #fff; --card: #fff; --fill: rgba(118, 118, 128, .12); --fill-hover: rgba(118, 118, 128, .2);
+  --label: #1c1c1e; --secondary: #636366; --tertiary: #8e8e93; --separator: rgba(60, 60, 67, .16);
+  --blue: #0071e3; --blue-hover: #0077ed; --blue-text: #0066cc; --blue-tint: rgba(0, 113, 227, .1);
+  --red: #d70015; --red-tint: rgba(255, 59, 48, .12); --pin: #dc2626;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--label);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 7px 12px; border: 0; border-radius: 8px; background: var(--fill); color: var(--label);
+  font: inherit; font-weight: 500; cursor: pointer; transition: background .15s, opacity .15s;
+}
+button:hover { background: var(--fill-hover); }
+button:active { opacity: .7; }
+button:disabled { opacity: .35; cursor: default; }
+button.primary { background: var(--blue); color: #fff; }
+button.primary:hover { background: var(--blue-hover); }
+button.tinted { background: var(--blue-tint); color: var(--blue-text); }
+button.plain { background: none; color: var(--blue-text); padding: 4px 8px; }
+button.plain:hover { background: var(--fill); }
+button svg { flex: none; }
+button.icon { width: 28px; height: 28px; padding: 0; border-radius: 7px; background: none; color: var(--secondary); }
+button.icon:not(:disabled):hover { background: var(--fill); color: var(--label); }
+button.icon-trash:not(:disabled):hover { background: var(--red-tint); color: var(--red); }
+button.icon.bulk:not(:disabled) { color: var(--blue-text); }
+button.icon-trash.bulk:not(:disabled) { color: var(--red); }
+
+input[type="text"], input[type="search"], textarea {
+  width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--fill); color: inherit; font: inherit; appearance: none;
+}
+/* 長い文章をスクロールしても、文字が枠の端ではなく内側で切れるようにする(端で切れると下の角丸が消えて見える)。
+   上下の余白を透明な border にすると、背景は枠全体に付いたまま、中身だけが border の内側で切れる */
+textarea { padding: 0 10px; border: solid transparent; border-width: 8px 0; }
+::placeholder { color: #6c6c70; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 3px solid rgba(0, 113, 227, .45); outline-offset: 1px;
+}
+
+/* 四角いチェック(macOS のチェックボックスと同じ形) */
+input[type="checkbox"] {
+  appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--tertiary); border-radius: 5px;
+  background: var(--card) center / 14px no-repeat; cursor: pointer; transition: background-color .15s, border-color .15s;
+}
+input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate { background-color: var(--blue); border-color: var(--blue); }
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+input[type="checkbox"]:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+
+.select-all { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.num {
+  flex: none; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--pin); color: #fff;
+  font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+/* コメントの対象(選んだ文字・画像)。枠で囲まず、左の線だけで引用だとわかるようにする */
+.target-box { padding: 0 0 0 9px; border-left: 2px solid #d1d1d6; color: var(--secondary); font-size: 12px; word-break: break-all; }
+.target-box img { display: block; max-width: 100%; max-height: 120px; border-radius: 4px; object-fit: contain; }
+.empty { color: var(--tertiary); }
+/* お知らせ。画面に重ねて出すので、ほかの部品の位置は動かない。下にあるボタンもそのまま押せる */
+#notice {
+  position: fixed; left: 12px; right: 12px; bottom: var(--notice-bottom, 16px); z-index: 5; width: fit-content; margin: 0 auto;
+  padding: 9px 14px; border-radius: 12px; background: var(--card); color: var(--label); font-size: 12px; white-space: pre-line;
+  box-shadow: 0 0 0 1px var(--separator), 0 6px 20px rgba(0, 0, 0, .16); /* 白いカードの上でも見分けられるように縁と影を付ける */ pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .4s ease, visibility .4s;
+}
+#notice.show { opacity: 1; visibility: visible; }
+/* JSON ファイルを重ねている間の案内 */
+body.file-drop::after {
+  content: "JSONをここにドロップ"; position: fixed; inset: 8px; z-index: 10; display: grid; place-items: center;
+  border: 2px dashed var(--blue); border-radius: 12px; background: rgba(255, 255, 255, .94); color: var(--blue-text);
+  font-size: 15px; font-weight: 600; pointer-events: none;
+}

@@ -1,7 +1,7 @@
 {
   "name": "review-comment-ext",
-  "version": "1.4.0",
-  "description": "Development tests for the Staging Review Comments Chrome extension",
+  "version": "1.8.1",
+  "description": "Development tests for the PinReview Chrome extension",
   "type": "commonjs",
   "devDependencies": {
     "jsdom": "^31.0.0"
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs",
-    "check": "node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js"
+    "check": "node --check ui.js && node --check io.js && node --check frames.js && node --check content.js && node --check background.js && node --check sidepanel.js && node --check manage.js && node --check report.js"
   },
   "engines": {
     "node": ">=24"

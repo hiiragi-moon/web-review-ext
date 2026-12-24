@@ -20,10 +20,8 @@
       .hl{position:fixed;border:2px solid #2563eb;background:rgba(37,99,235,.15);pointer-events:none;display:none;box-sizing:border-box}
       .tag{position:fixed;background:#2563eb;color:#fff;font:11px/1.4 system-ui,sans-serif;padding:2px 6px;border-radius:3px;pointer-events:none;display:none;white-space:nowrap}
       .pin{position:fixed;width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font:bold 12px/22px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4);transform:translate(-50%,-50%);pointer-events:none}
-      .pin.done{background:#16a34a}
       .flash{position:fixed;border:3px solid #f59e0b;background:rgba(245,158,11,.25);pointer-events:none;box-sizing:border-box}
       .mark{position:fixed;background:rgba(250,204,21,.35);border-bottom:2px solid #eab308;pointer-events:none;box-sizing:border-box}
-      .mark.done{background:rgba(22,163,74,.12);border-color:#16a34a}
     </style>
     <div class="hl"></div><div class="tag"></div><div class="marks"></div><div class="pins"></div><div class="flashbox"></div>`;
   document.documentElement.appendChild(host);
@@ -139,7 +137,7 @@
       height: r.height + "px",
     });
     tag.textContent =
-      el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + "  クリック・Enter=要素 / ドラッグ=文字 / ↑↓=外側・内側の要素";
+      el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + "  クリック=要素 / ドラッグ=文字 / ↑↓=外側・内側の要素";
     Object.assign(tag.style, {
       display: "block",
       left: r.left + "px",
@@ -273,6 +271,8 @@
     if (s >= e) return false;
     const quote = full.slice(s, e);
     stopPick();
+    // ページ上の選択は外す(残っていると、次に「選択」を押したときに同じ文字がまた対象になる)
+    getSelection()?.removeAllRanges();
     emitPicked({
       kind: "text",
       selector: cssPath(root),
@@ -314,7 +314,7 @@
     }
   }
 
-  const stopEvents = ["mousedown", "pointerdown", "pointerup"];
+  const stopEvents = ["mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend"];
   const blockEvents = ["click", "dblclick", "auxclick", "contextmenu", "dragstart"];
 
   // ページで最後に選んだ文字。サイドパネルのボタンを押してページからフォーカスが外れると
@@ -334,36 +334,44 @@
     const inChild = /^(IFRAME|FRAME)$/.test(document.activeElement?.tagName || "");
     const pre = !inChild && (selectedRange() || (lastSel?.startContainer.isConnected ? lastSel : null));
     lastSel = null;
-    if (pre && pickText(pre)) {
-      getSelection()?.removeAllRanges();
-      return;
-    }
+    if (pre && pickText(pre)) return;
     getSelection()?.removeAllRanges();
+    // 直前の選択のクリック遮断が残っていたら外す(先に登録した遮断が onUp より先に働き、クリックが届かなくなるため)
+    clearTimeout(guardTimer);
+    guardClicks(false);
     picking = true;
     document.documentElement.style.cursor = "crosshair";
     document.head.appendChild(selectStyle);
-    document.addEventListener("mousemove", onMove, true);
-    document.addEventListener("mouseout", onOut, true);
+    window.addEventListener("mousemove", onMove, true);
+    window.addEventListener("mouseout", onOut, true);
     document.addEventListener("mouseleave", clearHover);
-    document.addEventListener("mouseup", onUp, true);
-    document.addEventListener("keydown", onKey, true);
-    stopEvents.forEach((t) => document.addEventListener(t, stop, true));
-    blockEvents.forEach((t) => document.addEventListener(t, block, true));
+    window.addEventListener("mouseup", onUp, true);
+    window.addEventListener("keydown", onKey, true);
+    guardClicks(true);
+  }
+
+  // 選択のクリックをサイトに渡さない(リンクやボタンで別ページへ移動しないように)。
+  // 対象は mouseup で決まるが、その直後に click が届くので、選択を終えてからも少しの間は止め続ける
+  let guardTimer = 0;
+  function guardClicks(on) {
+    const f = on ? "addEventListener" : "removeEventListener";
+    stopEvents.forEach((t) => window[f](t, stop, true));
+    blockEvents.forEach((t) => window[f](t, block, true));
   }
 
   function stopPick() {
+    if (!picking) return;
     picking = false;
     hoverEl = baseEl = null;
     document.documentElement.style.cursor = "";
     selectStyle.remove();
     hideHl();
-    document.removeEventListener("mousemove", onMove, true);
-    document.removeEventListener("mouseout", onOut, true);
+    window.removeEventListener("mousemove", onMove, true);
+    window.removeEventListener("mouseout", onOut, true);
     document.removeEventListener("mouseleave", clearHover);
-    document.removeEventListener("mouseup", onUp, true);
-    document.removeEventListener("keydown", onKey, true);
-    stopEvents.forEach((t) => document.removeEventListener(t, stop, true));
-    blockEvents.forEach((t) => document.removeEventListener(t, block, true));
+    window.removeEventListener("mouseup", onUp, true);
+    window.removeEventListener("keydown", onKey, true);
+    guardTimer = setTimeout(() => guardClicks(false), 500);
   }
 
   // ---- ピン表示(保存済みコメントの位置) ----
@@ -409,13 +417,14 @@
     const sh = el.attachShadow({ mode: "open" });
     sh.innerHTML = `
       <style>
-        .bar{position:absolute;left:0;right:0;top:0;height:6px;cursor:ns-resize;background:#e5e7eb;border-top:1px solid #d1d5db;box-sizing:border-box}
+        .bar{position:absolute;left:0;right:0;top:0;height:10px;cursor:ns-resize;background:#fff;border-top:1px solid #d1d1d6;box-sizing:border-box}
+        .bar::after{content:"";position:absolute;left:50%;top:3px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#c7c7cc}
         .bar:hover,.bar.on{background:#93c5fd}
-        iframe{position:absolute;left:0;top:6px;width:100%;height:calc(100% - 6px);border:0;background:#fff;color-scheme:light}
+        iframe{position:absolute;left:0;top:10px;width:100%;height:calc(100% - 10px);border:0;background:#fff;color-scheme:light}
         .cover{position:fixed;inset:0;display:none;cursor:ns-resize}
       </style>
       <div class="bar" title="ドラッグで高さを変更"></div><iframe></iframe><div class="cover"></div>`;
-    sh.querySelector("iframe").allow = "clipboard-write"; // 下パネルの「AI用コピー」のため
+    sh.querySelector("iframe").allow = "clipboard-write"; // 下パネルの「forAI」のため
     sh.querySelector("iframe").src = chrome.runtime.getURL("sidepanel.html?dock=1");
     // ページの最後が下パネルに隠れないよう、同じ高さの余白を足す
     const spacer = document.createElement("style");
@@ -547,11 +556,11 @@
       if (!t || !t.rects.length || !isVisible(t.el)) return;
       if (t.text) {
         if (!t.rects.some(inView)) return;
-        t.rects.forEach((r) => marksBox.appendChild(box("mark" + (c.resolved ? " done" : ""), r)));
+        t.rects.forEach((r) => marksBox.appendChild(box("mark", r)));
       }
       const r = t.rects[0];
       const p = document.createElement("div");
-      p.className = "pin" + (c.resolved ? " done" : "");
+      p.className = "pin";
       p.textContent = i + 1;
       p.style.left = Math.max(11, r.left) + "px";
       p.style.top = Math.max(11, r.top) + "px";

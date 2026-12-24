@@ -291,7 +291,7 @@ test('an SPA route change drops the previous route pins at once and loads the ne
   try {
     s.state.comments = [
       { id: 'a', pageKey: 'https://claude.ai/artifact/example', selector: '#same', createdAt: 1 },
-      { id: 'b', pageKey: 'https://claude.ai/other', selector: '#same', createdAt: 2, resolved: true },
+      { id: 'b', pageKey: 'https://claude.ai/other', selector: '#same', createdAt: 2 },
     ];
     s.changed.forEach(f => f({ comments: {} }));
     await wait(100);
@@ -300,8 +300,8 @@ test('an SPA route change drops the previous route pins at once and loads the ne
     s.top.history.pushState({}, '', '/other');
     s.top.dispatchEvent(new s.top.Event('scroll'));
     await wait(50);
-    // 新しい画面のコメント(b・解決済み)だけが出る
-    assert.deepEqual([...s.top.document.querySelector('div').shadowRoot.querySelectorAll('.pin')].map(p => p.className), ['pin done']);
+    // 新しい画面のコメント(b)だけが出る
+    assert.deepEqual([...s.top.document.querySelector('div').shadowRoot.querySelectorAll('.pin')].map(p => p.className), ['pin']);
     s.top.history.pushState({}, '', '/nowhere');
     s.top.dispatchEvent(new s.top.Event('scroll'));
     await wait(50);
@@ -331,5 +331,63 @@ test('Enter picks the highlighted element like a click, from the page or from th
     assert.equal(picked.length, 1);
     assert.equal(picked[0].frame, 2);
     assert.deepEqual(picked[0].data.framePath, ['#outer', '#inner']);
+  } finally { s.close(); }
+});
+
+test('the click that picks a target never reaches the page, and normal clicks work again afterwards', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const { top } = s, button = top.document.querySelector('button');
+    const seen = [];
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) button.addEventListener(t, () => seen.push(t));
+    const fire = t => { const e = new top.MouseEvent(t, { bubbles: true, cancelable: true, button: 0, clientX: 15, clientY: 20 }); button.dispatchEvent(e); return e; };
+    const click = () => ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].map(fire).at(-1);
+    s.send(0, { type: 'start-pick' });
+    fire('mousemove');
+    assert.equal(click().defaultPrevented, true);
+    s.send(0, { type: 'stop-pick' }); // パネルからの終了の連絡が先に届いても通さない
+    assert.equal(click().defaultPrevented, true); // ダブルクリックの2回目
+    assert.deepEqual(seen, []);
+    await wait(600);
+    assert.equal(s.messages.filter(m => m.type === 'picked').length, 1);
+    assert.equal(click().defaultPrevented, false);
+    assert.deepEqual(seen, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
+  } finally { s.close(); }
+});
+
+test('a new pick started right after the previous one still receives the click', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const { top } = s, button = top.document.querySelector('button');
+    const fire = t => button.dispatchEvent(new top.MouseEvent(t, { bubbles: true, cancelable: true, button: 0, clientX: 15, clientY: 20 }));
+    const pick = () => { s.send(0, { type: 'start-pick' }); ['mousemove', 'mousedown', 'mouseup', 'click'].forEach(fire); };
+    pick();
+    await wait(200);
+    pick(); // 前の選択のクリック遮断(500ms)がまだ残っている間
+    await wait(200);
+    assert.equal(s.messages.filter(m => m.type === 'picked').length, 2);
+  } finally { s.close(); }
+});
+
+test('text dragged while picking is deselected, so the next pick does not take the same text again', async () => {
+  const s = setup();
+  try {
+    await wait();
+    const { top } = s, button = top.document.querySelector('button');
+    s.send(0, { type: 'start-pick' });
+    const r = top.document.createRange();
+    r.selectNodeContents(button);
+    top.getSelection().addRange(r);
+    button.dispatchEvent(new top.MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, clientX: 15, clientY: 20 }));
+    await wait();
+    const picked = () => s.messages.filter(m => m.type === 'picked');
+    assert.equal(picked().length, 1);
+    assert.equal(picked()[0].data.kind, 'text');
+    assert.equal(top.getSelection().toString(), '');
+    s.send(0, { type: 'start-pick' });
+    await wait();
+    assert.equal(picked().length, 1);
   } finally { s.close(); }
 });

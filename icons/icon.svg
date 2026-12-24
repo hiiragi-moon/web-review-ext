@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 斜めに倒した円環(右下が太く、左上が極細)。48px・128px 用 -->
+  <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="112" y1="10" x2="22" y2="118"><stop offset="0" stop-color="#4db2ff"/><stop offset=".5" stop-color="#0a84ff"/><stop offset="1" stop-color="#0046d6"/></linearGradient></defs>
+  <path transform="matrix(-1 0 0 1 128 0)" fill="url(#g)" fill-rule="evenodd" d="M118.06 26.14A66.00 50.16 -35 1 1 9.94 101.86A66.00 50.16 -35 1 1 118.06 26.14ZM115.71 25.14A48.45 36.82 -35 1 1 36.34 80.72A48.45 36.82 -35 1 1 115.71 25.14Z"/>
+</svg>

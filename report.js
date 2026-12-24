@@ -15,7 +15,7 @@ function target(it) {
     img.onerror = () => { box.textContent = `<${it.tag}>`; };
     box.appendChild(img);
   } else {
-    box.textContent = it.target ? `「${it.target}」` : `<${it.tag}>`;
+    box.textContent = it.target || `<${it.tag}>`;
   }
   return box;
 }
@@ -50,7 +50,7 @@ const loaded = (img) =>
 function render(r) {
   if (!r) {
     $("#title").textContent = "レビュー結果が見つかりません";
-    $("#meta").textContent = "サイドパネルから、もう一度「PDF出力」を押してください。";
+    $("#meta").textContent = "サイドパネルから、もう一度「PDF」を押してください。";
     return;
   }
   $("#title").textContent = r.title || "レビュー結果";
@@ -65,17 +65,15 @@ function render(r) {
 
   const ol = $("#items");
   r.items.forEach((it) => {
-    const li = el("li", it.resolved ? "done" : "");
+    const li = el("li");
     const head = el("div", "head");
     head.append(
       el("span", "num", it.no),
-      el("span", "", `${it.author || "匿名"} ・ ${fmt(it.createdAt)}`),
-      el("span", "status", it.resolved ? "解決済み" : "未解決")
+      el("span", "", fmt(it.createdAt))
     );
     li.append(head, target(it));
     if (!it.found) li.appendChild(el("div", "missing", "※ 撮影時に画面に見えていなかったため、左の図に印はありません"));
     li.appendChild(el("div", "comment", it.comment));
-    if (it.resolution) li.appendChild(el("div", "resolution", it.resolution));
     ol.appendChild(li);
   });
 

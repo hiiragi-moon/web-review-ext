@@ -1,79 +1,58 @@
-* { box-sizing: border-box; }
-body {
-  margin: 0; font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif;
-  color: #1f2937; display: flex; flex-direction: column; height: 100vh;
-}
-header, section, #filter, footer { padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
-header { display: flex; flex-direction: column; gap: 6px; }
-input[type="text"], input:not([type]), textarea {
-  width: 100%; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit;
-}
-button {
-  padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px;
-  background: #fff; cursor: pointer; font: inherit;
-}
-button:hover { background: #f3f4f6; }
-button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
-button.primary:hover { background: #1d4ed8; }
-button.picking { background: #f59e0b; border-color: #f59e0b; }
-#notice { color: #b45309; font-size: 12px; }
-#target {
-  margin: 2px 0 8px; padding: 6px 8px; background: #fef9c3; border-left: 3px solid #eab308;
-  font-size: 12px; word-break: break-all; max-height: 6em; overflow-y: auto;
-}
-.row { display: flex; gap: 6px; margin-top: 6px; }
-#filter { display: flex; justify-content: space-between; color: #6b7280; font-size: 12px; }
-#list { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
-#list li.item { display: flex; border-bottom: 1px solid #f3f4f6; cursor: pointer; }
-#list li .content { flex: 1; min-width: 0; padding: 10px 12px 10px 4px; }
-#list li.item:hover { background: #f9fafb; }
-.meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #6b7280; }
-.num {
-  display: inline-block; min-width: 20px; height: 20px; line-height: 20px; text-align: center;
-  border-radius: 10px; background: #dc2626; color: #fff; font-weight: bold;
-}
-li.done .num { background: #16a34a; }
-.quote {
-  margin: 6px 0; padding: 4px 6px; background: #fef9c3; border-left: 3px solid #eab308; font-size: 12px; word-break: break-all;
-  max-height: 7.5em; overflow-y: auto; /* 長い対象は省略せずスクロールで読む */
-}
-.quote.has-image { max-height: none; overflow: visible; }
-.body.empty { color: #9ca3af; }
-#list li.item.writing { background: #eff6ff; }
-#filter { align-items: center; }
-#filter .right { display: flex; align-items: center; gap: 8px; }
-button.danger { padding: 2px 8px; font-size: 12px; color: #b91c1c; border-color: #fca5a5; }
-button.danger:hover { background: #fef2f2; }
-.has-image img { display: block; max-width: 100%; max-height: 120px; object-fit: contain; }
-.body { white-space: pre-wrap; margin: 4px 0; }
-.actions { display: flex; gap: 6px; }
-.actions button { padding: 2px 8px; font-size: 12px; }
-footer { border-top: 1px solid #e5e7eb; border-bottom: 0; }
-footer .label { font-size: 14px; font-weight: bold; }
-footer .row { margin-top: 6px; }
-footer .row button { flex: 1; }
-.grip {
-  flex: 0 0 18px; display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: bold; color: #9ca3af; cursor: grab; letter-spacing: -2px; user-select: none;
-}
-#list li.item:hover .grip { color: #2563eb; background: #eff6ff; }
-#list li.dragging { opacity: .35; outline: 2px dashed #9ca3af; outline-offset: -2px; }
-#list li.drop-line {
-  height: 3px; margin: -1px 8px -2px; border-radius: 2px; background: #2563eb;
-  box-shadow: 0 0 6px 1px rgba(37, 99, 235, .6); pointer-events: none;
-}
-button:disabled { opacity: .6; cursor: default; }
+/* 色・ボタン・チェックなどの共通部分は ui.css。
+   囲みは増やさず、余白と細い線で区切る。塗りのあるボタンは「要素・文字を選択」と「保存」だけ。
+   左端は、ボタン・「すべて選択」・各コメントのチェックを 14px の線に揃える */
+body { display: flex; flex-direction: column; height: 100vh; }
+header { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 10px; }
+#pick { padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+button.picking, button.picking:hover { background: #ff9f0a; color: #1c1c1e; }
+body:not(.dock) { --notice-bottom: 62px; } /* お知らせを、下の出力ボタンに重ねない */
+#form { padding: 4px 14px 14px; }
+#target { margin: 0 0 8px; max-height: 75px; /* 3行半(続きがあるとわかる高さ) */ overflow-y: auto; }
 #target.has-image { max-height: none; }
-.edit { margin: 4px 0; }
-/* 解決コメント(解決済みのみ) */
-.resolution { margin: 6px 0; padding: 4px 6px; background: #f0fdf4; border-left: 3px solid #16a34a; white-space: pre-wrap; font-size: 12px; }
-.resolution::before { content: "解決: "; font-weight: bold; color: #15803d; }
-.resolution-edit textarea { border-color: #16a34a; }
-.edit textarea { width: 100%; padding: 6px 8px; border: 1px solid #2563eb; border-radius: 6px; font: inherit; resize: vertical; }
+textarea { display: block; resize: vertical; }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+#cancel, .edit .row button:not(.primary) { background: none; color: var(--blue-text); }
+
+#filter { display: flex; align-items: center; justify-content: space-between; padding: 0 14px; min-height: 36px; border-bottom: 1px solid var(--separator); color: var(--secondary); font-size: 12px; }
+#filter .right { display: flex; align-items: center; gap: 6px; }
+
+/* 一覧(細い線で区切って並べる)。選択とマウスを重ねたときだけ、角の丸い色の面が出る */
+#list { list-style: none; margin: 0; padding: 0; flex: 1; overflow: hidden auto; } /* 横には動かさない(動くとチェックが「すべて選択」とずれる) */
+#list li.item { position: relative; display: flex; margin: 0 6px; border-radius: 10px; cursor: pointer; transition: background .15s; }
+body:not(.dock) #list li.item:not(:last-child)::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; border-bottom: 1px solid var(--separator); }
+body:not(.dock) #list li.item.selected::after, body:not(.dock) #list li.item:has(+ .selected)::after { display: none; } /* 色の面に線を重ねない */
+#list li.item:hover { background: #f7f7f9; }
+#list li.item.selected { background: #e8f2fd; }
+#list li .content { flex: 1; min-width: 0; padding: 12px 8px 14px; }
+.meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--secondary); }
+.when { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions { display: flex; }
+.quote, .body, .edit { margin-left: 26px; } /* 番号の左端に揃える */
+.quote { margin-top: 6px; margin-bottom: 6px; max-height: 81px; overflow-y: auto; /* 4行半。長い対象は省略せずスクロールで読む */ }
+.quote.has-image { max-height: none; overflow: visible; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; /* 長いURLも折り返す */ font-size: 14px; }
+.edit { margin-top: 10px; }
+/* 右端のつまみ(iOS の並べ替えと同じ位置) */
+.grip {
+  flex: 0 0 16px; order: 1; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: bold; color: #aeaeb2; cursor: grab; letter-spacing: -2px; user-select: none;
+}
+#list li.item:hover .grip { color: var(--secondary); }
+#list li.dragging { opacity: .35; }
+#list li.drop-line { position: relative; z-index: 1; height: 3px; margin: -1.5px 14px; border-radius: 2px; background: var(--blue); pointer-events: none; }
+body:not(.dock) #list li.drop-line:first-child { margin-top: 0; margin-bottom: -3px; } /* 一番上では、一覧の枠に隠れないよう1件目に重ねる */
+
+body:not(.dock) > footer { display: flex; } /* 下パネルでは指定しない(閉じているメニューまで出てしまう) */
+footer { flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 8px 6px 8px 14px; border-top: 1px solid var(--separator); background: var(--card); }
+footer .label { color: var(--secondary); font-size: 12px; }
+footer .row { gap: 0; margin: 0; }
+footer .row button { padding: 6px 10px; background: none; color: var(--blue-text); white-space: nowrap; }
+footer .row button:hover { background: var(--fill); }
 
 /* ---- 表示場所の切り替えボタン ---- */
-.viewbar { display: flex; justify-content: flex-end; gap: 6px; }
-.viewbar button { padding: 2px 8px; font-size: 12px; color: #4b5563; }
+.viewbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-right: -4px; }
+.viewbar button { font-size: 12px; white-space: nowrap; }
+body.dock .viewbar button { padding: 4px 6px; } /* 5つのボタンが初期の幅(420px)で1段に収まるように */
 body.dock .side-only, body:not(.dock) .dock-only { display: none; }
 
 /* ---- 下パネル: 左に操作、右にレビュー項目を横並び ---- */
@@ -81,18 +60,30 @@ body.dock .side-only, body:not(.dock) .dock-only { display: none; }
 #controls { display: contents; }
 body.dock {
   --left: 420px;
-  display: grid; grid-template-columns: var(--left) 6px 1fr; grid-template-rows: 1fr auto;
+  display: grid; grid-template-columns: var(--left) 6px 1fr; grid-template-rows: auto 1fr;
   height: 100vh; overflow: hidden;
 }
-body.dock > #controls { display: block; grid-column: 1; grid-row: 1; min-height: 0; overflow-y: auto; }
-body.dock > footer { grid-column: 1; grid-row: 2; }
-body.dock > #list { grid-column: 3; grid-row: 1 / -1; display: flex; overflow-x: auto; overflow-y: hidden; }
-/* 左右の境目(ドラッグで幅を変える) */
-body.dock > #splitter {
-  grid-column: 2; grid-row: 1 / -1; cursor: ew-resize; background: #f3f4f6;
-  border-left: 1px solid #e5e7eb; border-right: 1px solid #e5e7eb;
+body.dock > #controls { display: block; grid-column: 1; grid-row: 1 / -1; min-height: 0; overflow-y: auto; }
+/* 「出力」のメニュー */
+body.dock > footer {
+  position: fixed; inset: auto; width: 130px; margin: 0; padding: 5px; border: 0; border-radius: 12px; overflow-y: auto;
+  color: var(--label); box-shadow: 0 0 0 1px var(--separator), 0 8px 28px rgba(0, 0, 0, .2);
 }
-body.dock > #splitter:hover, body.dock > #splitter.on { background: #93c5fd; }
-body.dock #list li.item { flex: 0 0 280px; border-bottom: 0; border-right: 1px solid #f3f4f6; overflow-y: auto; }
-body.dock #list li.drop-line { flex: 0 0 3px; height: auto; margin: 8px -2px 8px -1px; }
+body.dock footer .head { display: none; }
+body.dock footer .row { flex-direction: column; gap: 0; margin: 0; }
+body.dock footer button {
+  flex: none; width: 100%; justify-content: flex-start; margin: 0; padding: 5px 10px; border-radius: 7px;
+  background: none; color: inherit; font-size: 13px; font-weight: 400;
+}
+body.dock footer button:hover { background: var(--blue); color: #fff; }
+body.dock > #filter { grid-column: 3; grid-row: 1; justify-content: flex-start; gap: 20px; padding: 0 14px; border-bottom: 0; }
+body.dock > #list { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; padding: 0 6px 6px 0; }
+/* 左右の境目(ドラッグで幅を変える) */
+body.dock > #splitter { grid-column: 2; grid-row: 1 / -1; cursor: ew-resize; border-left: 1px solid var(--separator); }
+body.dock > #splitter:hover, body.dock > #splitter.on { background: var(--blue-tint); }
+body.dock #list li.item { flex: 0 0 280px; margin: 0 6px; overflow: hidden auto; scroll-snap-align: start; scroll-margin-left: 6px; }
+/* 横にスクロールしたとき、コメントのチェックが「すべて選択」の真下に来る位置で止める(並べ替え中は自動スクロールの邪魔になるので外す) */
+body.dock > #list { scroll-snap-type: x proximity; }
+body.dock > #list:has(.dragging) { scroll-snap-type: none; }
+body.dock #list li.drop-line { flex: 0 0 3px; height: auto; margin: 4px -1.5px; }
 body.dock #form textarea { height: 64px; }
