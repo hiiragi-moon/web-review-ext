@@ -32,12 +32,6 @@ body:not(.dock) #list li.item.selected::after, body:not(.dock) #list li.item:has
 .quote { margin-top: 6px; margin-bottom: 6px; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; /* 長いURLも折り返す */ font-size: 14px; }
 .edit { margin-top: 10px; }
-/* 右端のつまみ(iOS の並べ替えと同じ位置) */
-.grip {
-  flex: 0 0 16px; order: 1; display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: bold; color: #aeaeb2; cursor: grab; letter-spacing: -2px; user-select: none;
-}
-#list li.item:hover .grip { color: var(--secondary); }
 #list li.dragging { opacity: .35; }
 #list li.drop-line { position: relative; z-index: 1; height: 3px; margin: -1.5px 14px; border-radius: 2px; background: var(--blue); pointer-events: none; }
 body:not(.dock) #list li.drop-line:first-child { margin-top: 0; margin-bottom: -3px; } /* 一番上では、一覧の枠に隠れないよう1件目に重ねる */
